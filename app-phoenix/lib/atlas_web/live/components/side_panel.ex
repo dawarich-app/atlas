@@ -131,7 +131,7 @@ defmodule AtlasWeb.SidePanel do
         </div>
       </div>
 
-      <div class="apo-brand-text flex items-center px-2.5 py-2 text-[11px] leading-none text-base-content/50 flex-shrink-0">
+      <div class="apo-brand-text hidden md:flex items-center px-2.5 py-2 text-[11px] leading-none text-base-content/50 flex-shrink-0">
         <span>
           Made by
           <a

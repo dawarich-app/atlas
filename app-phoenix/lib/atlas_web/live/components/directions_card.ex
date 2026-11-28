@@ -9,7 +9,6 @@ defmodule AtlasWeb.DirectionsCard do
 
   import AtlasWeb.CoreComponents, only: [input: 1]
   import AtlasWeb.IconHelpers
-  import AtlasWeb.Settings.Atoms
 
   attr :options_open, :boolean, default: false
   attr :form_open, :boolean, default: true
@@ -37,8 +36,7 @@ defmodule AtlasWeb.DirectionsCard do
     ~H"""
     <div id={@id} class="flex flex-col h-full">
       <header class="px-4 pt-4">
-        <.eyebrow>Routing</.eyebrow>
-        <div class="mt-1 flex items-end justify-between gap-3">
+        <div class="flex items-end justify-between gap-3">
           <h2 class="font-display text-3xl font-extrabold leading-none tracking-tight">
             Directions
           </h2>
@@ -170,7 +168,7 @@ defmodule AtlasWeb.DirectionsCard do
       <div class="relative [&_.fieldset]:p-0">
         <span class={["pointer-events-none absolute left-3.5 top-1/2 z-10 h-2.5 w-2.5 -translate-y-1/2 ring-2 ring-base-100", if(@field == "from", do: "rounded-full bg-info", else: "rounded-sm bg-primary")]}></span>
         <.input type="text" id={"route-#{@field}"} name={@field} value={@value}
-          placeholder={"#{@label}: address, place or coordinates"} aria-label={@label}
+          placeholder={@label} aria-label={"#{@label}: address, place or coordinates"}
           role="combobox" aria-autocomplete="list" aria-expanded={to_string(@expanded)}
           aria-controls={if @expanded, do: "route-#{@field}-results"}
           aria-activedescendant={if @expanded and @endpoint.active >= 0, do: "route-#{@field}-option-#{@endpoint.active}"}

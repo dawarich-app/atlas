@@ -12,11 +12,27 @@ defmodule AtlasWeb.TransitSourcesLiveTest do
     view |> element("form[phx-change=search]") |> render_change(%{"query" => "Germany"})
     view |> element("button[phx-click=connect]") |> render_click()
     assert has_element?(view, "#source-vbb", "Not downloaded yet")
+
+    assert has_element?(
+             view,
+             "#source-vbb button[role=switch][phx-value-field=enabled][aria-checked=true]"
+           )
+
     view |> element("#source-vbb button[phx-value-field=realtime]") |> render_click()
     assert hd(TransitSources.enabled())["realtime"] == false
-    assert has_element?(view, "#source-vbb", "Live times off")
+
+    assert has_element?(
+             view,
+             "#source-vbb button[role=switch][phx-value-field=realtime][aria-checked=false]",
+             "Live times"
+           )
+
     {:ok, refreshed, _} = live(conn, ~p"/transport-data")
-    assert has_element?(refreshed, "#source-vbb", "Live times off")
+
+    assert has_element?(
+             refreshed,
+             "#source-vbb button[phx-value-field=realtime][aria-checked=false]"
+           )
 
     {:ok, from_what, _} = live(conn, ~p"/transport-data?from=setup&step=2")
     assert has_element?(from_what, "a[href='/setup?step=2']", "Back to setup")

@@ -34,9 +34,9 @@ defmodule AtlasWeb.Settings.RegionTab do
 
     ~H"""
     <div>
-      <ApplyTimelineComponent.timeline timeline={@timeline} />
-
-      <p class="mb-3 text-xs text-base-content/65">Extracts from different providers can have different boundaries. Sizes are catalog estimates of source downloads, not installed storage. See Services → Regions and data for files already installed.</p>
+      <div :if={@timeline} class="mb-5">
+        <ApplyTimelineComponent.timeline timeline={@timeline} />
+      </div>
       <.selected_tray selection={@selection} by_name={@by_name} />
 
       <div :if={@regions == []} class="text-sm text-base-content/60">No region presets found.</div>
@@ -57,10 +57,8 @@ defmodule AtlasWeb.Settings.RegionTab do
           </span>
         </form>
 
-        <div :if={@q == ""} class="mt-[18px]">
-          <div class="mb-[11px] font-mono text-[11px] uppercase tracking-[0.2em] text-base-content/55">
-            Quick picks
-          </div>
+        <div :if={@q == "" and @quick_picks != []} class="mt-[18px]">
+          <h3 class="mb-2.5 text-xs font-semibold text-base-content/60">Quick picks</h3>
           <div class="grid grid-cols-2 gap-2.5">
             <.quick_pick
               :for={r <- @quick_picks}
@@ -70,9 +68,7 @@ defmodule AtlasWeb.Settings.RegionTab do
           </div>
         </div>
 
-        <div class="mb-1.5 mt-[22px] font-mono text-[11px] uppercase tracking-[0.2em] text-base-content/55">
-          All regions
-        </div>
+        <h3 class="mb-1.5 mt-[22px] text-xs font-semibold text-base-content/60">All regions</h3>
 
         <div
           :if={@q != "" and MapSet.size(@visible) == 0}
@@ -109,15 +105,15 @@ defmodule AtlasWeb.Settings.RegionTab do
 
     ~H"""
     <div :if={@active != []} class="mb-4" data-role="selected-tray">
-      <div class="mb-2 flex items-center font-mono text-[11px] uppercase tracking-[0.2em] text-base-content/55">
+      <div class="mb-2 flex items-center text-xs font-semibold text-base-content/60">
         Selected regions ({length(@active)})
         <button
           type="button"
           phx-click="clear_regions"
           phx-disable-with="Clearing…"
-          class="ml-auto normal-case tracking-normal text-[12px] font-semibold text-error/80"
+          class="ml-auto text-[12px] font-semibold text-error/80"
         >
-          clear all
+          Clear all
         </button>
       </div>
       <div class="flex flex-wrap gap-2">
@@ -155,7 +151,7 @@ defmodule AtlasWeb.Settings.RegionTab do
         aria-label={"Select " <> @region.label} class="checkbox checkbox-sm checkbox-primary shrink-0" />
       <span class="flex-1 min-w-0 text-sm font-medium">{@region.label}</span>
       <span class="region-saving text-xs text-primary" role="status">Saving…</span>
-      <span class="flex-none font-mono text-[10.5px] text-base-content/55">{RegionCatalog.size_label(@region)}</span>
+      <span class="flex-none text-xs text-base-content/55">{RegionCatalog.size_label(@region)}</span>
     </label>
     """
   end
@@ -194,7 +190,7 @@ defmodule AtlasWeb.Settings.RegionTab do
             aria-label={"Select " <> @node.label} class="checkbox checkbox-sm checkbox-primary shrink-0" />
           <span class="min-w-0 flex-1 text-[15px]">{@node.label}<span class="block text-xs text-base-content/60">{RegionCatalog.source_label(@node)}</span></span>
           <span class="region-saving text-xs text-primary" role="status">Saving…</span>
-          <span class="shrink-0 font-mono text-xs text-base-content/55">{RegionCatalog.size_label(@node)}</span>
+          <span class="shrink-0 text-xs text-base-content/55">{RegionCatalog.size_label(@node)}</span>
         </label>
       </div>
       <div :if={@node_open and @children != []}>

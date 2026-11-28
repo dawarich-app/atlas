@@ -184,8 +184,7 @@ defmodule AtlasWeb.TransitSourcesLive do
             <article :for={s <- @sources} id={"source-" <> s["id"]} class="mt-4 rounded-xl border border-base-300 p-4">
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <h3 class="font-bold">{s["name"]}</h3>
-                <button phx-click="toggle" phx-value-id={s["id"]} phx-value-field="enabled" disabled={@busy}
-                  aria-pressed={to_string(s["enabled"])} class="btn btn-sm btn-outline">{if s["enabled"], do: "Enabled", else: "Disabled"}</button>
+                <.switch on={s["enabled"]} aria-label={"Use " <> s["name"]} phx-click="toggle" phx-value-id={s["id"]} phx-value-field="enabled" disabled={@busy} />
               </div>
               <p class="mt-1 text-sm text-base-content/65">{s["coverage"]}</p>
               <p class="mt-3 text-sm">
@@ -195,12 +194,7 @@ defmodule AtlasWeb.TransitSourcesLive do
               </p>
               <p :if={@statuses[s["id"]] && @statuses[s["id"]]["error"]} class="mt-2 text-sm text-warning" role="status">{@statuses[s["id"]]["error"]}</p>
               <div class="mt-3 flex flex-wrap items-center gap-3">
-                <button :if={s["realtime_url"] not in [nil, ""]} phx-click="toggle" phx-value-id={s["id"]} phx-value-field="realtime"
-                  disabled={@busy or not s["enabled"]} aria-pressed={to_string(s["realtime"])} class="btn btn-sm btn-ghost">{cond do
-                    not s["enabled"] -> "Live times off · source disabled"
-                    s["realtime"] -> "Live times on"
-                    true -> "Live times off"
-                  end}</button>
+                <.switch :if={s["realtime_url"] not in [nil, ""]} on={s["enabled"] && s["realtime"]} label="Live times" phx-click="toggle" phx-value-id={s["id"]} phx-value-field="realtime" disabled={@busy or not s["enabled"]} />
                 <span :if={s["realtime_url"] in [nil, ""]} class="badge badge-ghost">Schedule only</span>
                 <button phx-click="edit" phx-value-id={s["id"]} disabled={@busy} class="btn btn-sm btn-ghost">Edit source</button>
                 <span :if={s["header_value"] not in [nil, ""]} class="text-sm">API key saved</span>
@@ -212,7 +206,7 @@ defmodule AtlasWeb.TransitSourcesLive do
             </article>
             <div class="mt-5 flex flex-wrap items-center gap-3">
               <button phx-click="refresh" disabled={@busy or @sources == []} class="btn btn-primary">{if @busy, do: "Installation in progress…", else: "Download & apply"}</button>
-              <button phx-click="auto_update" aria-pressed={to_string(@auto_update)} class="btn btn-ghost btn-sm">{if @auto_update, do: "Update daily: on", else: "Update daily: off"}</button>
+              <.switch on={@auto_update} label="Update daily" phx-click="auto_update" />
             </div>
             <p class="mt-2 text-xs text-base-content/65" title="Daily at 03:00 UTC">Runs nightly. A failed download keeps the last good version.</p>
             <p :if={Enum.count(@sources, & &1["enabled"]) >= 2} class="mt-2 text-sm text-base-content/65">Overlapping sources can duplicate routes. Keep only the ones you need.</p>
@@ -253,6 +247,20 @@ defmodule AtlasWeb.TransitSourcesLive do
         </div>
       </main>
     </Layouts.app>
+    """
+  end
+
+  attr :on, :boolean, required: true
+  attr :label, :string, default: nil
+  attr :rest, :global, include: ~w(disabled)
+
+  # A labelled on/off switch; the label stays the same, the switch shows the state.
+  defp switch(assigns) do
+    ~H"""
+    <button type="button" role="switch" aria-checked={to_string(@on == true)} class="inline-flex items-center gap-2 text-sm font-medium disabled:opacity-50" {@rest}>
+      <input type="checkbox" class="toggle toggle-sm toggle-primary pointer-events-none" checked={@on == true} tabindex="-1" aria-hidden="true" />
+      <span :if={@label}>{@label}</span>
+    </button>
     """
   end
 end
