@@ -7,7 +7,9 @@ export default {
     const options = this.el.dataset.compact === "true"
       ? {hour: "2-digit", minute: "2-digit", timeZoneName: "short"}
       : {dateStyle: "medium", timeStyle: "short"}
-    this.el.textContent = new Intl.DateTimeFormat(undefined, options).format(date)
-    this.el.title = new Intl.DateTimeFormat(undefined, {dateStyle: "full", timeStyle: "long"}).format(date)
+    // The page's language, not the browser's: the interface is in English, so are its dates.
+    const locale = document.documentElement.lang || undefined
+    this.el.textContent = new Intl.DateTimeFormat(locale, options).format(date)
+    this.el.title = new Intl.DateTimeFormat(locale, {dateStyle: "full", timeStyle: "long"}).format(date)
   }
 }

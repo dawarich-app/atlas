@@ -6,7 +6,6 @@ defmodule AtlasWeb.SearchCard do
   use Phoenix.Component
 
   import AtlasWeb.IconHelpers
-  import AtlasWeb.Settings.Atoms
 
   alias Atlas.Control.ServiceFormatting, as: SF
   alias AtlasWeb.PlaceIcons
@@ -41,8 +40,7 @@ defmodule AtlasWeb.SearchCard do
     ~H"""
     <div id={@id} class="flex flex-col h-full">
       <header class="px-4 pt-4">
-        <.eyebrow>Places &amp; addresses</.eyebrow>
-        <div class="mt-1 flex items-end justify-between gap-2">
+        <div class="flex items-end justify-between gap-2">
           <h2 class="font-display text-3xl font-extrabold leading-none tracking-tight">Search</h2>
           <button :if={@query != "" or @categories != [] or @searched or @scope != "all"} type="button" phx-click="search_reset"
             class="text-xs link link-primary pb-0.5">Reset all</button>
@@ -71,10 +69,9 @@ defmodule AtlasWeb.SearchCard do
         </form>
 
         <form phx-change="search_city" phx-submit="search_city">
-          <label for="search-city" class="block text-xs text-base-content/65 mb-1">City in address (optional)</label>
+          <label for="search-city" class="block text-xs text-base-content/65 mb-1">City (optional)</label>
           <input id="search-city" name="city" value={@city} aria-label="City in address" placeholder="City name" phx-debounce="350"
             class="input input-sm w-full" />
-          <p class="mt-1 text-xs text-base-content/60">A city in the name query does not limit the area. This filter matches address data; use This map area to include places without a city address.</p>
         </form>
 
         <section :if={@selected_place} aria-label="Selected place" class="rounded-xl border border-primary/30 p-3">
@@ -154,9 +151,7 @@ defmodule AtlasWeb.SearchCard do
 
         <button :if={@searched and not @loading and not @complete and (:upstream in @issues or @issues == [])} type="button" phx-click="search_retry" class="link link-primary text-sm text-left">Retry search</button>
         <div :if={@state == :results and @selected_place == false}>
-          <div class="mb-1.5 font-mono text-[11px] uppercase tracking-[0.2em] text-base-content/55">
-            Results
-          </div>
+          <h3 class="mb-1.5 text-xs font-semibold text-base-content/60">Results</h3>
           <ul
             id="search-results"
             class="flex max-h-[60vh] flex-col gap-1 overflow-y-auto overflow-x-hidden list-none"
@@ -180,7 +175,7 @@ defmodule AtlasWeb.SearchCard do
                     {result.label}
                   </span>
                   <span :if={result[:address]} class="block text-xs text-base-content/65">{AtlasWeb.SearchMarkers.address_line(result[:address])}</span>
-                  <span class="mt-0.5 block truncate font-mono text-[10.5px] uppercase tracking-[0.14em] text-base-content/45">
+                  <span class="mt-0.5 block truncate text-xs text-base-content/50">
                     {elem(PlaceIcons.for(result[:type]), 1)}
                   </span>
                 </span>

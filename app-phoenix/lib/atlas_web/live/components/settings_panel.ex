@@ -147,18 +147,19 @@ defmodule AtlasWeb.SettingsPanel do
             Back to map
           </button>
         </div>
-        <p class="mt-2 text-sm text-base-content/65">Manage your regions, map appearance and services.</p>
         <div class="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="Service overview">
           <span class="font-semibold text-primary">{ready_known(@service_status, @known_services)} running</span>
           <span>{off_known(@service_status, @known_services)} off</span>
           <span :if={pending_known(@service_status, @known_services) > 0} class="text-warning">
             {pending_known(@service_status, @known_services)} need attention or are starting
           </span>
-          <span class="text-base-content/65">{disk_summary(@service_status)}</span>
+          <span :if={storage = disk_summary(@service_status)} class="text-base-content/65">{storage}</span>
         </div>
-        <.link navigate={~p"/setup"} class="btn btn-outline btn-sm mt-3">Setup wizard</.link>
-        <.link navigate={~p"/transport-data"} class="btn btn-outline btn-sm mt-3">Transport data</.link>
-        <nav class="mt-4 flex flex-wrap gap-2" aria-label="Settings sections">
+        <div class="mt-3 flex flex-wrap gap-2">
+          <.link navigate={~p"/setup"} class="btn btn-outline btn-sm">Setup wizard</.link>
+          <.link navigate={~p"/transport-data"} class="btn btn-outline btn-sm">Transport data</.link>
+        </div>
+        <nav class="mt-4 flex flex-wrap gap-1 sm:gap-2" aria-label="Settings sections">
           <.tab_pill :for={{id, lbl} <- tabs()} id={id} label={lbl} active={@settings_tab} target={@myself} />
         </nav>
       </header>
@@ -169,15 +170,15 @@ defmodule AtlasWeb.SettingsPanel do
           class="mb-4 rounded-2xl bg-error/10 px-4 py-3.5"
           data-role="preflight-banner"
         >
-          <div class="flex items-center font-mono text-[12px] font-semibold uppercase tracking-[0.08em] text-error">
+          <div class="flex items-center text-sm font-semibold text-error">
             Control plane degraded
             <button
               type="button"
               phx-click="preflight_recheck"
               phx-target={@myself}
-              class="ml-auto normal-case tracking-normal font-sans text-[12.5px] font-semibold text-base-content/60"
+              class="ml-auto text-[12.5px] font-semibold text-base-content/60"
             >
-              re-check
+              Check again
             </button>
           </div>
           <div :for={f <- @preflight_failures} class="mt-2.5 text-[13px] leading-relaxed">
@@ -199,11 +200,10 @@ defmodule AtlasWeb.SettingsPanel do
         </div>
 
         <div id="settings-tab-region" class={[@settings_tab == "region" && "atlas-fade", panel_class(@settings_tab, "region")]}>
-          <div class="mb-4 rounded-2xl bg-base-100/60 p-4 text-sm">
-            <p class="font-semibold">Last applied selection</p>
-            <p class="mt-1">{region_names_label(@applied_region_names, @by_name)}</p>
-            <p class="mt-2 text-base-content/65">This records the last submitted setup. Dataset coverage and installation status can differ by service.</p>
-          </div>
+          <p class="mb-4 text-sm">
+            <span class="font-semibold">Last applied selection:</span>
+            {region_names_label(@applied_region_names, @by_name)}
+          </p>
           <Settings.RegionTab.region_tab
             regions={@regions}
             timeline={@timeline}
@@ -294,7 +294,7 @@ defmodule AtlasWeb.SettingsPanel do
       phx-value-tab={@id}
       phx-target={@target}
       class={[
-        "rounded-xl px-5 py-2.5 text-[14.5px] font-bold transition",
+        "rounded-xl px-4 py-2 text-[14.5px] font-bold transition sm:px-5 sm:py-2.5",
         @active == @id && "bg-primary text-primary-content shadow-md shadow-primary/30",
         @active != @id && "bg-transparent text-base-content/55"
       ]}
@@ -338,8 +338,8 @@ defmodule AtlasWeb.SettingsPanel do
 
   defp disk_summary(status_map) do
     case ServiceFormatting.total_disk_label(status_map) do
-      "—" -> "Storage usage unavailable"
-      label -> "Reported storage: #{label}"
+      "—" -> nil
+      label -> "#{label} used"
     end
   end
 

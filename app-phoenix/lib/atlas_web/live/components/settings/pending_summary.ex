@@ -35,29 +35,29 @@ defmodule AtlasWeb.Settings.PendingSummary do
 
     ~H"""
     <div class="mb-3 rounded-2xl border border-primary/25 bg-primary/[0.07] px-3.5 py-3">
-      <div class="mb-2 font-mono text-[10.5px] font-bold uppercase tracking-[0.14em] text-primary">
+      <div class="mb-2 text-xs font-bold text-primary">
         Pending changes
       </div>
 
       <div :if={@enable != []} class="mb-1.5 flex flex-wrap items-center gap-1.5">
-        <span class="font-mono text-[11px] uppercase tracking-[0.06em] text-base-content/55">
+        <span class="text-xs font-semibold text-base-content/60">
           enable
         </span>
         <span
           :for={name <- @enable}
-          class="rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-primary"
+          class="rounded-md bg-primary/15 px-1.5 py-0.5 text-xs font-semibold text-primary"
         >
           {name}
         </span>
       </div>
 
       <div :if={@disable != []} class="mb-1.5 flex flex-wrap items-center gap-1.5">
-        <span class="font-mono text-[11px] uppercase tracking-[0.06em] text-base-content/55">
+        <span class="text-xs font-semibold text-base-content/60">
           disable
         </span>
         <span
           :for={name <- @disable}
-          class="rounded-md bg-base-content/10 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-base-content/70"
+          class="rounded-md bg-base-content/10 px-1.5 py-0.5 text-xs font-semibold text-base-content/70"
         >
           {name}
         </span>
@@ -70,7 +70,7 @@ defmodule AtlasWeb.Settings.PendingSummary do
       <p :if={@region_changed and @region_labels == []} class="mb-2 text-sm text-base-content/70">
         Clears the selection. Existing datasets are kept.
       </p>
-      <div :if={@region_labels != [] and @projection.total_disk_gb > 0} class="mt-1.5 border-t border-primary/15 pt-1.5 font-mono text-[12px] font-semibold text-primary">
+      <div :if={@region_labels != [] and @projection.total_disk_gb > 0} class="mt-1.5 border-t border-primary/15 pt-1.5 text-xs font-semibold tabular-nums text-primary">
         ≈ {@projection.total_disk_gb} GB · ~{@projection.first_boot_hours} h first boot
       </div>
     </div>

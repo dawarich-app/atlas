@@ -44,6 +44,28 @@ defmodule AtlasWeb.MapLiveTest do
            )
   end
 
+  test "a link from setup opens the map on a region, tab and travel mode", %{
+    conn: conn,
+    bypass: bypass
+  } do
+    Bypass.stub(bypass, "GET", "/api", &Plug.Conn.resp(&1, 200, ~s({"features":[]})))
+    {:ok, view, html} = live(conn, ~p"/?view=13.0,52.3,13.8,52.7&panel=route&mode=transit")
+
+    assert html =~ ~s(data-bounds="[13.0,52.3,13.8,52.7]")
+    assert has_element?(view, ~s(button.btn-primary[phx-value-tab="route"]))
+    assert has_element?(view, ~s(button.bg-primary[phx-value-mode="transit"]))
+
+    # The entry parameters do not ride along on later searches.
+    view |> element("form[phx-change=search]") |> render_change(%{"q" => "berlin"})
+    path = assert_patch(view)
+    assert path =~ "q=berlin"
+    refute path =~ "panel="
+    refute path =~ "view="
+
+    {:ok, _view, html} = live(conn, ~p"/?view=nonsense&panel=bogus&mode=rocket")
+    refute html =~ "data-bounds"
+  end
+
   test "changing travel mode preserves endpoints typed into the form", %{
     conn: conn,
     bypass: bypass
