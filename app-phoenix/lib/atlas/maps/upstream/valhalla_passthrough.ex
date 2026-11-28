@@ -32,8 +32,12 @@ defmodule Atlas.Maps.Upstream.ValhallaPassthrough do
       )
 
     case Req.get(req, url: Map.fetch!(@paths, action) <> qs(query_string)) do
-      {:ok, %Req.Response{status: status, body: body}} -> {:ok, %{status: status, body: body}}
-      {:error, exception} -> {:error, exception}
+      {:ok, %Req.Response{status: status, body: body} = resp} ->
+        content_type = resp |> Req.Response.get_header("content-type") |> List.first()
+        {:ok, %{status: status, body: body, content_type: content_type}}
+
+      {:error, exception} ->
+        {:error, exception}
     end
   end
 

@@ -55,5 +55,42 @@ defmodule AtlasWeb.Api.V1.ValhallaControllerTest do
     Bypass.down(bypass)
     resp = conn |> get("/api/v1/valhalla/route?json=%7B%7D") |> json_response(503)
     assert resp["error"]["code"] == "UPSTREAM_UNAVAILABLE"
+    # The message must not carry the internal Valhalla host and port.
+    refute resp["error"]["message"] =~ "localhost"
+  end
+
+  test "GET /api/v1/valhalla/route keeps Valhalla's content type for non-JSON answers",
+       %{conn: conn, bypass: bypass} do
+    gpx = ~s(<?xml version="1.0"?><gpx version="1.1"><rte/></gpx>)
+
+    Bypass.expect_once(bypass, "GET", "/route", fn c ->
+      c
+      |> Plug.Conn.put_resp_content_type("application/gpx+xml")
+      |> Plug.Conn.resp(200, gpx)
+    end)
+
+    conn = get(conn, "/api/v1/valhalla/route?json=%7B%22format%22%3A%22gpx%22%7D")
+
+    assert conn.status == 200
+    assert conn.resp_body == gpx
+    assert ["application/gpx+xml" <> _] = get_resp_header(conn, "content-type")
+  end
+
+  test "GET /api/v1/valhalla/route is a 504 when Valhalla is too slow", %{
+    conn: conn,
+    bypass: bypass
+  } do
+    System.put_env("VALHALLA_TIMEOUT", "100")
+    on_exit(fn -> System.delete_env("VALHALLA_TIMEOUT") end)
+
+    Bypass.stub(bypass, "GET", "/route", fn c ->
+      Process.sleep(400)
+      Plug.Conn.resp(c, 200, "{}")
+    end)
+
+    resp = conn |> get("/api/v1/valhalla/route?json=%7B%7D") |> json_response(504)
+    assert resp["error"]["code"] == "UPSTREAM_TIMEOUT"
+    refute resp["error"]["message"] =~ "localhost"
+    Bypass.pass(bypass)
   end
 end
