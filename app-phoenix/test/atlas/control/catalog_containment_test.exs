@@ -43,4 +43,15 @@ defmodule Atlas.Control.CatalogContainmentTest do
     assert bbox["bbbike:berlin"] == [24, 24, 26, 26]
     assert bbox["gf:no-shape"] == nil
   end
+
+  test "a region split by the antimeridian gets the bbox of its largest part, not the world" do
+    # Contiguous US-like block plus a small island part just across 180°.
+    us = [
+      [[{-125.0, 25.0}, {-67.0, 25.0}, {-67.0, 49.0}, {-125.0, 49.0}]],
+      [[{172.0, 52.0}, {180.0, 52.0}, {180.0, 54.0}, {172.0, 54.0}]]
+    ]
+
+    [entry] = CatalogContainment.annotate([gf("gf:us", nil)], %{"gf:us" => us})
+    assert entry["bbox"] == [-125.0, 25.0, -67.0, 49.0]
+  end
 end

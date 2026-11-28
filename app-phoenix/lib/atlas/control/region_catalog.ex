@@ -154,7 +154,13 @@ defmodule Atlas.Control.RegionCatalog do
         end
       end)
 
-    %{curated | pbf_bytes: if(Enum.all?(sizes, &is_integer/1), do: Enum.sum(sizes), else: nil)}
+    boxes = Enum.map(Enum.uniq(urls), &(baked_by_url[&1] && baked_by_url[&1].bbox))
+
+    %{
+      curated
+      | pbf_bytes: if(Enum.all?(sizes, &is_integer/1), do: Enum.sum(sizes), else: nil),
+        bbox: union_bbox(boxes)
+    }
   end
 
   defp enrich_from_baked(%__MODULE__{} = curated, baked_by_url) do
@@ -173,6 +179,19 @@ defmodule Atlas.Control.RegionCatalog do
             pbf_bytes: curated.pbf_bytes || baked.pbf_bytes,
             iso: if(curated.iso in [nil, []], do: baked.iso, else: curated.iso)
         }
+    end
+  end
+
+  # Only a complete union frames the whole preset; one spanning the antimeridian
+  # would frame the world, so leave it out.
+  defp union_bbox(boxes) do
+    with true <- boxes != [] and Enum.all?(boxes, &is_list/1),
+         [ws, ss, es, ns] = Enum.zip_with(boxes, & &1),
+         box = [Enum.min(ws), Enum.min(ss), Enum.max(es), Enum.max(ns)],
+         true <- Enum.at(box, 2) - hd(box) <= 180 do
+      box
+    else
+      _ -> nil
     end
   end
 

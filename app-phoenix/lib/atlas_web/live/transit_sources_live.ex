@@ -194,7 +194,7 @@ defmodule AtlasWeb.TransitSourcesLive do
               </p>
               <p :if={@statuses[s["id"]] && @statuses[s["id"]]["error"]} class="mt-2 text-sm text-warning" role="status">{@statuses[s["id"]]["error"]}</p>
               <div class="mt-3 flex flex-wrap items-center gap-3">
-                <.switch :if={s["realtime_url"] not in [nil, ""]} on={s["enabled"] && s["realtime"]} label="Live times" phx-click="toggle" phx-value-id={s["id"]} phx-value-field="realtime" disabled={@busy or not s["enabled"]} />
+                <.switch :if={s["realtime_url"] not in [nil, ""]} on={s["enabled"] && s["realtime"]} label="Live times" phx-click="toggle" phx-value-id={s["id"]} phx-value-field="realtime" disabled={@busy or not s["enabled"]} title={if not s["enabled"], do: "Turn the source on first"} />
                 <span :if={s["realtime_url"] in [nil, ""]} class="badge badge-ghost">Schedule only</span>
                 <button phx-click="edit" phx-value-id={s["id"]} disabled={@busy} class="btn btn-sm btn-ghost">Edit source</button>
                 <span :if={s["header_value"] not in [nil, ""]} class="text-sm">API key saved</span>
@@ -252,7 +252,7 @@ defmodule AtlasWeb.TransitSourcesLive do
 
   attr :on, :boolean, required: true
   attr :label, :string, default: nil
-  attr :rest, :global, include: ~w(disabled)
+  attr :rest, :global, include: ~w(disabled title)
 
   # A labelled on/off switch; the label stays the same, the switch shows the state.
   defp switch(assigns) do

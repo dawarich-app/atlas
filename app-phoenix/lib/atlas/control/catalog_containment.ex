@@ -56,7 +56,34 @@ defmodule Atlas.Control.CatalogContainment do
 
   # Rounded to ~100 m; the map only needs a view to open on.
   defp bounds(nil), do: nil
-  defp bounds(shape), do: shape |> Containment.bounds() |> Enum.map(&round_coord/1)
+
+  # A region split by the antimeridian (US, Russia, Fiji) would span the whole
+  # world; frame its largest part instead.
+  defp bounds(shape) do
+    box =
+      case Containment.bounds(shape) do
+        [w, _, e, _] when e - w > 180 -> largest_part_bounds(shape)
+        box -> box
+      end
+
+    box && Enum.map(box, &round_coord/1)
+  end
+
+  defp largest_part_bounds(shape) do
+    shape
+    |> Enum.map(&Containment.bounds([&1]))
+    |> Enum.zip(shape)
+    |> Enum.filter(fn {[w, _, e, _], _} -> e - w <= 180 end)
+    |> Enum.max_by(fn {_, [outer | _]} -> ring_area(outer) end, fn -> {nil, nil} end)
+    |> elem(0)
+  end
+
+  defp ring_area(ring) do
+    ring
+    |> Enum.zip(tl(ring) ++ [hd(ring)])
+    |> Enum.reduce(0, fn {{x1, y1}, {x2, y2}}, acc -> acc + x1 * y2 - x2 * y1 end)
+    |> abs()
+  end
 
   defp round_coord(c) when is_integer(c), do: c
   defp round_coord(c), do: Float.round(c * 1.0, 3)

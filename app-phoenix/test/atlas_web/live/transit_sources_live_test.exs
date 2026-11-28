@@ -34,6 +34,13 @@ defmodule AtlasWeb.TransitSourcesLiveTest do
              "#source-vbb button[phx-value-field=realtime][aria-checked=false]"
            )
 
+    refreshed |> element("#source-vbb button[phx-value-field=enabled]") |> render_click()
+
+    assert has_element?(
+             refreshed,
+             "#source-vbb button[phx-value-field=realtime][disabled][title='Turn the source on first']"
+           )
+
     {:ok, from_what, _} = live(conn, ~p"/transport-data?from=setup&step=2")
     assert has_element?(from_what, "a[href='/setup?step=2']", "Back to setup")
     # The wizard has no step 3 to return to by link.

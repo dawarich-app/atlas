@@ -21,6 +21,11 @@ defmodule Atlas.Control.CatalogJsonTest do
       refute "gf:germany" in within["bbbike:aachen"]
       refute "gf:switzerland" in within["bbbike:basel"]
       refute "gf:serbia" in within["gf:kosovo"]
+
+      # Regions split by the antimeridian frame their largest part, never the world.
+      assert Enum.all?(entries, fn e ->
+               is_nil(e["bbox"]) or Enum.at(e["bbox"], 2) - hd(e["bbox"]) <= 180
+             end)
     else
       flunk("catalog.json not generated yet — run `mix atlas.gen_catalog`")
     end

@@ -2,7 +2,7 @@
 // chosen regions. The LiveView pushes "globe:regions" with outline keys; the
 // globe turns to face them, always whole and at the same size. Dragging
 // rotates; nothing is selectable.
-import {geoOrthographic, geoPath, geoCentroid, geoInterpolate, geoGraticule10} from "../../vendor/d3-geo"
+import {geoOrthographic, geoPath, geoCentroid, geoContains, geoInterpolate, geoGraticule10} from "../../vendor/d3-geo"
 
 const EUROPE = [15, 50]
 const DURATION = 700
@@ -11,11 +11,27 @@ let data // shared by every mount: {land, outlines: Map}
 
 function load() {
   const json = path => fetch(path).then(r => (r.ok ? r.json() : null)).catch(() => null)
-  data ||= Promise.all([json("/regions/land.json"), json("/regions/outlines.json")]).then(([land, outlines]) => ({
-    land,
-    outlines: new Map((outlines?.features || []).map(f => [f.properties.name, f]))
-  }))
+  data ||= Promise.all([json("/regions/land.json"), json("/regions/outlines.json")]).then(([land, outlines]) => {
+    // A failed fetch is retried by the next mount instead of sticking for the session.
+    if (!land || !outlines) data = undefined
+    return {
+      land,
+      landPoints: (land?.features || []).flatMap(f => f.geometry.coordinates.flatMap(polygon => polygon[0])),
+      outlines: new Map((outlines?.features || []).map(f => [f.properties.name, f]))
+    }
+  })
   return data
+}
+
+// No coastline vertex inside the outline: the land data has nothing to clip it to.
+// (A centroid test fails for coastal regions whose centroid lies at sea.)
+export function isIsland(feature, landPoints) {
+  const coords = feature.geometry.coordinates.flat(2)
+  const xs = coords.map(c => c[0])
+  const ys = coords.map(c => c[1])
+  const [w, e, s, n] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  const near = e - w > 180 ? landPoints : landPoints.filter(([x, y]) => x >= w && x <= e && y >= s && y <= n)
+  return !near.some(p => geoContains(feature, p))
 }
 
 export default {
@@ -48,6 +64,9 @@ export default {
   focus() {
     if (!this.data) return
     this.features = this.keys.map(k => this.data.outlines.get(k)).filter(Boolean)
+    // Islands too small for the 1:110m land (Malta, Faroe) would vanish when
+    // clipped to the coastline; decide once per selection, not per frame.
+    this.islands = new Set(this.features.filter(f => isIsland(f, this.data.landPoints)))
     const facing = this.features.length && !this.planet
       ? geoCentroid({type: "FeatureCollection", features: this.features})
       : this.center
@@ -94,9 +113,12 @@ export default {
     const ratio = window.devicePixelRatio || 1
     const {clientWidth: w, clientHeight: h} = this.el
     if (!w || !h) return
-    if (this.canvas.width !== w * ratio || this.canvas.height !== h * ratio) {
-      this.canvas.width = w * ratio
-      this.canvas.height = h * ratio
+    // Canvas sizes are integers; compare rounded values or a fractional ratio
+    // reallocates the backing store on every frame.
+    const [cw, ch] = [Math.round(w * ratio), Math.round(h * ratio)]
+    if (this.canvas.width !== cw || this.canvas.height !== ch) {
+      this.canvas.width = cw
+      this.canvas.height = ch
     }
     const css = getComputedStyle(this.el)
     const color = name => css.getPropertyValue(name).trim()
@@ -137,17 +159,23 @@ export default {
     if (this.planet && land) fill(land, primary, 0.7)
 
     // Extracts reach a few km out to sea; clip them to the coastline.
+    const islands = this.islands || new Set()
+    const coastal = this.features.filter(f => !islands.has(f))
     ctx.save()
     if (land) {
       ctx.beginPath()
       path(land)
       ctx.clip("evenodd")
     }
-    for (const feature of this.features) {
+    for (const feature of coastal) {
       fill(feature, primary, 0.7)
       stroke(feature, primary, 1)
     }
     ctx.restore()
+    for (const feature of islands) {
+      fill(feature, primary, 0.7)
+      stroke(feature, primary, 1)
+    }
     stroke({type: "Sphere"}, base, 1)
   }
 }

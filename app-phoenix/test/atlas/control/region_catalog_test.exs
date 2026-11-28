@@ -196,8 +196,16 @@ defmodule Atlas.Control.RegionCatalogTest do
       Path.join(dir, "catalog.json"),
       Jason.encode!([
         %{"name" => "bbbike:berlin", "pbf_url" => "https://x/berlin.pbf"},
-        %{"name" => "gf:germany", "pbf_url" => "https://x/de.pbf"},
-        %{"name" => "gf:austria", "pbf_url" => "https://x/at.pbf"},
+        %{
+          "name" => "gf:germany",
+          "pbf_url" => "https://x/de.pbf",
+          "bbox" => [5.9, 47.3, 15.0, 55.1]
+        },
+        %{
+          "name" => "gf:austria",
+          "pbf_url" => "https://x/at.pbf",
+          "bbox" => [9.5, 46.4, 17.2, 49.0]
+        },
         %{"name" => "gf:france", "pbf_url" => "https://x/fr.pbf"}
       ])
     )
@@ -207,6 +215,55 @@ defmodule Atlas.Control.RegionCatalogTest do
     assert by["dach"] == ["gf:austria", "gf:germany"]
     assert by["orphan"] == []
     assert by["gf:france"] == ["gf:france"]
+  end
+
+  test "a multi-extract preset gets a bbox only when every part has one and it stays under 180°",
+       %{dir: dir} do
+    File.write!(
+      Path.join(dir, "da.env"),
+      "REGION_NAME=da\nPBF_URLS=\"https://x/de.pbf https://x/at.pbf\"\n"
+    )
+
+    File.write!(
+      Path.join(dir, "partial.env"),
+      "REGION_NAME=partial\nPBF_URLS=\"https://x/de.pbf https://x/gone.pbf\"\n"
+    )
+
+    File.write!(
+      Path.join(dir, "pacific.env"),
+      "REGION_NAME=pacific\nPBF_URLS=\"https://x/nz.pbf https://x/ws.pbf\"\n"
+    )
+
+    File.write!(
+      Path.join(dir, "catalog.json"),
+      Jason.encode!([
+        %{
+          "name" => "gf:germany",
+          "pbf_url" => "https://x/de.pbf",
+          "bbox" => [5.9, 47.3, 15.0, 55.1]
+        },
+        %{
+          "name" => "gf:austria",
+          "pbf_url" => "https://x/at.pbf",
+          "bbox" => [9.5, 46.4, 17.2, 49.0]
+        },
+        %{
+          "name" => "gf:new-zealand",
+          "pbf_url" => "https://x/nz.pbf",
+          "bbox" => [162.1, -56.8, 180.0, -32.7]
+        },
+        %{
+          "name" => "gf:samoa",
+          "pbf_url" => "https://x/ws.pbf",
+          "bbox" => [-172.9, -14.1, -171.3, -13.4]
+        }
+      ])
+    )
+
+    by = Map.new(RegionCatalog.all(dir), &{&1.name, &1.bbox})
+    assert by["da"] == [5.9, 46.4, 17.2, 55.1]
+    assert by["partial"] == nil
+    assert by["pacific"] == nil
   end
 
   test "size_label/1 prefers real bytes, falls back to tier hint" do
