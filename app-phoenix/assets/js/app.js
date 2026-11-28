@@ -10,12 +10,13 @@ import LogStreamHook from "./hooks/log_stream"
 import CopyLogsHook from "./hooks/copy_logs"
 import RouteKeysHook from "./hooks/route_keys"
 import SearchKeysHook from "./hooks/search_keys"
+import SetupGlobe from "./hooks/setup_globe"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
-  hooks: {MapWorkspace, LocalTime, DepartureTime, Map: MapHook, LogStream: LogStreamHook, CopyLogs: CopyLogsHook, SearchKeys: SearchKeysHook, RouteKeys: RouteKeysHook}
+  hooks: {MapWorkspace, LocalTime, DepartureTime, Map: MapHook, LogStream: LogStreamHook, CopyLogs: CopyLogsHook, SearchKeys: SearchKeysHook, RouteKeys: RouteKeysHook, SetupGlobe}
 })
 
 topbar.config({barColors: {0: "#3b82f6"}, shadowColor: "rgba(0, 0, 0, .3)"})

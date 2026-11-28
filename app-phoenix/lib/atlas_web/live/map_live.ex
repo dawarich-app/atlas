@@ -79,6 +79,7 @@ defmodule AtlasWeb.MapLive do
        search_active: -1,
        search_searched: false,
        url_params: %{},
+       entry_view: nil,
        viewport: nil
      )}
   end
@@ -737,6 +738,17 @@ defmodule AtlasWeb.MapLive do
     end
   end
 
+  # A link from setup opens the map on a region, a tab and a travel mode once;
+  # these parameters are not carried into later searches.
+  defp open_entry(socket, params) do
+    socket = assign(socket, entry_view: Discovery.bbox(params["view"]))
+    socket = if params["panel"] == "route", do: activate_tab(socket, "route"), else: socket
+
+    if params["mode"] in ~w(auto bicycle pedestrian transit),
+      do: assign(socket, mode: params["mode"]),
+      else: socket
+  end
+
   defp activate_tab(socket, tab) do
     map_tab = if tab == "settings", do: socket.assigns.last_map_tab, else: tab
 
@@ -758,8 +770,10 @@ defmodule AtlasWeb.MapLive do
          socket.assigns.search_scope, socket.assigns.search_bbox}
 
     socket =
-      assign(socket,
-        url_params: Map.drop(params, ["q"]),
+      socket
+      |> open_entry(params)
+      |> assign(
+        url_params: Map.drop(params, ~w(q view panel mode)),
         search_city: city,
         categories: categories,
         search_scope: scope,
@@ -1358,7 +1372,7 @@ defmodule AtlasWeb.MapLive do
           data-tiles-url={@tiles_url}
           data-theme={@theme}
           data-center="[10.4515, 51.1657]"
-          data-bounds={if @search_bbox, do: Jason.encode!(@search_bbox)}
+          data-bounds={if bounds = @search_bbox || @entry_view, do: Jason.encode!(bounds)}
           data-zoom="5"
         >
         </div>

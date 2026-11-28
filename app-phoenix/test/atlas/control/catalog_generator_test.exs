@@ -172,6 +172,29 @@ defmodule Atlas.Control.CatalogGeneratorTest do
     assert Enum.all?(decoded, &(&1["pbf_bytes"] == 10))
   end
 
+  test "build_all/4 returns the entries build/4 returns plus the outline shapes" do
+    square = [[[10.0, 50.0], [11.0, 50.0], [11.0, 51.0], [10.0, 51.0], [10.0, 50.0]]]
+
+    geofabrik =
+      update_in(@geofabrik["features"], fn features ->
+        Enum.map(features, fn
+          %{"properties" => %{"id" => "germany"}} = f ->
+            Map.put(f, "geometry", %{"type" => "Polygon", "coordinates" => square})
+
+          f ->
+            f
+        end)
+      end)
+
+    head = fn _ -> {:ok, 1} end
+
+    {entries, shapes} =
+      CatalogGenerator.build_all(geofabrik, [], head, fn _ -> {:error, :skipped} end)
+
+    assert entries == CatalogGenerator.build(geofabrik, [], head)
+    assert Map.has_key?(shapes, "gf:germany")
+  end
+
   test "reconcile_parents/1 nulls parents that don't resolve, keeping the entry valid" do
     entries = [
       %{"name" => "gf:europe", "parent" => nil, "pbf_url" => "x"},

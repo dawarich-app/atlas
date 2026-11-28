@@ -95,7 +95,7 @@ defmodule AtlasWeb.Settings.ServicesTab do
         </div>
         <span
           :if={!@open and @running > 0}
-          class="mr-2 font-mono text-[10.5px] text-primary"
+          class="mr-2 text-xs font-semibold text-primary"
         >
           {@running} on
         </span>
@@ -173,7 +173,7 @@ defmodule AtlasWeb.Settings.ServicesTab do
           <div class="text-sm font-semibold">{service_title(@svc.name)}</div>
           <div class="font-mono text-xs text-base-content/60">{@svc.name}</div>
         </div>
-        <span class={["font-mono text-[11.5px] uppercase tracking-[0.05em]", status_text(@status)]}>
+        <span class={["text-xs font-semibold capitalize tabular-nums", status_text(@status)]}>
           {if @installing, do: "#{SF.progress_pct(@snapshot)}%", else: SF.status_label(@snapshot)}
         </span>
         <.pending_badge :if={@pending?} enabled={@enabled} />
@@ -225,13 +225,13 @@ defmodule AtlasWeb.Settings.ServicesTab do
 
       <div :if={@installing} class="mt-3">
         <.progress_bar value={SF.progress_pct(@snapshot) * 1.0} tone="warning" />
-        <div :if={SF.phase_label(@snapshot)} class="mt-1.5 font-mono text-[11.5px] font-semibold capitalize text-warning">
+        <div :if={SF.phase_label(@snapshot)} class="mt-1.5 text-xs font-semibold capitalize text-warning">
           {SF.phase_label(@snapshot)}
         </div>
       </div>
 
-      <div :if={@running} class="mt-2 flex flex-wrap gap-x-3.5 gap-y-1 font-mono text-[11.5px] text-base-content/55">
-        <span>Storage: {if SF.disk_label(@snapshot) == "—", do: "unavailable", else: SF.disk_label(@snapshot)}</span>
+      <div :if={@running} class="mt-2 flex flex-wrap gap-x-3.5 gap-y-1 text-xs tabular-nums text-base-content/55">
+        <span :if={SF.disk_label(@snapshot) != "—"}>Storage: {SF.disk_label(@snapshot)}</span>
         <span>Last status: {updated_label(@snapshot)} UTC</span>
       </div>
 
@@ -242,13 +242,13 @@ defmodule AtlasWeb.Settings.ServicesTab do
           phx-value-name={@svc.name}
           phx-target={@myself}
           class={[
-            "flex w-full items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.16em]",
+            "flex w-full items-center gap-2 text-xs font-semibold",
             @upd_open && "text-primary",
             !@upd_open && "text-base-content/55"
           ]}
         >
           {icon("refresh-cw", class: "w-3.5 h-3.5")} Updates
-          <span class="normal-case tracking-normal text-base-content/45">
+          <span class="font-normal text-base-content/45">
             {if @auto, do: "· auto", else: "· manual"}
           </span>
           <span class={["ml-auto inline-block transition-transform duration-200", @upd_open && "rotate-180"]}>
@@ -270,7 +270,7 @@ defmodule AtlasWeb.Settings.ServicesTab do
 
           <form phx-submit="save_schedule" class="flex items-center gap-2.5">
             <input type="hidden" name="name" value={@svc.name} />
-            <span class="w-8 flex-none font-mono text-[10px] uppercase tracking-[0.14em] text-base-content/55">
+            <span class="w-8 flex-none text-xs font-semibold text-base-content/60">
               Cron
             </span>
             <input

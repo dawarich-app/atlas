@@ -54,10 +54,10 @@ defmodule AtlasWeb.UxRegressionTest do
       Jason.encode!(%{"status" => "failed", "error" => "Download failed", "services" => []})
     )
 
-    {:ok, view, _} = live(conn, "/setup?step=3")
-    assert has_element?(view, "h2", "Ready to install")
-    {:ok, sources, _} = live(conn, "/transport-data?from=setup&step=3")
-    assert has_element?(sources, ~s(a[href="/setup?step=3"]), "Back to setup")
+    {:ok, view, _} = live(conn, "/setup?step=2")
+    assert has_element?(view, "h2", "What do you need in")
+    {:ok, sources, _} = live(conn, "/transport-data?from=setup&step=2")
+    assert has_element?(sources, ~s(a[href="/setup?step=2"]), "Back to setup")
   end
 
   test "refresh can restore a matching search draft but shared searches win", %{conn: conn} do

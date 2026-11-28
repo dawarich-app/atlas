@@ -24,4 +24,6 @@ jobs:
           commit-message: "chore(atlas): monthly region catalog refresh"
           title: "chore(atlas): monthly region catalog refresh"
           branch: chore/region-catalog-refresh
-          add-paths: app-phoenix/priv/regions/catalog.json
+          add-paths: |
+            app-phoenix/priv/regions/catalog.json
+            app-phoenix/priv/static/regions/outlines.json
