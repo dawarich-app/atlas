@@ -83,14 +83,80 @@ defmodule AtlasWeb.Api.V1.ValhallaControllerTest do
     System.put_env("VALHALLA_TIMEOUT", "100")
     on_exit(fn -> System.delete_env("VALHALLA_TIMEOUT") end)
 
+    test_pid = self()
+
+    # Hold the answer until the test has seen the 504, then let the handler go.
     Bypass.stub(bypass, "GET", "/route", fn c ->
-      Process.sleep(400)
+      send(test_pid, {:held, self()})
+      receive do: (:release -> :ok), after: (5_000 -> :ok)
       Plug.Conn.resp(c, 200, "{}")
     end)
 
     resp = conn |> get("/api/v1/valhalla/route?json=%7B%7D") |> json_response(504)
     assert resp["error"]["code"] == "UPSTREAM_TIMEOUT"
     refute resp["error"]["message"] =~ "localhost"
+    assert_receive {:held, handler}
+    send(handler, :release)
     Bypass.pass(bypass)
+  end
+
+  test "GET /api/v1/valhalla/route forwards raw JSON in the query, the form Valhalla's docs use",
+       %{conn: conn, bypass: bypass} do
+    Bypass.expect_once(bypass, "GET", "/route", fn c ->
+      assert URI.decode_query(c.query_string) == %{"json" => ~s({"locations":[]})}
+      Plug.Conn.resp(c, 400, ~s({"error_code":120}))
+    end)
+
+    conn = get(conn, ~s(/api/v1/valhalla/route?json={"locations":[]}))
+    assert conn.status == 400
+    assert conn.resp_body == ~s({"error_code":120})
+  end
+
+  test "GET /api/v1/valhalla/route serves a client that asks for GPX", %{
+    conn: conn,
+    bypass: bypass
+  } do
+    Bypass.expect_once(bypass, "GET", "/route", fn c ->
+      c
+      |> Plug.Conn.put_resp_content_type("application/gpx+xml")
+      |> Plug.Conn.resp(200, "<gpx/>")
+    end)
+
+    conn =
+      conn
+      |> put_req_header("accept", "application/gpx+xml")
+      |> get("/api/v1/valhalla/route?json=%7B%22format%22%3A%22gpx%22%7D")
+
+    assert conn.status == 200
+    assert conn.resp_body == "<gpx/>"
+  end
+
+  test "GET /api/v1/valhalla/route passes Valhalla's 5xx and an empty query through", %{
+    conn: conn,
+    bypass: bypass
+  } do
+    Bypass.expect_once(bypass, "GET", "/route", fn c ->
+      assert c.query_string == ""
+
+      c
+      |> Plug.Conn.put_resp_content_type("text/plain")
+      |> Plug.Conn.resp(500, "Failed to parse json request")
+    end)
+
+    conn = get(conn, "/api/v1/valhalla/route")
+    assert conn.status == 500
+    assert conn.resp_body == "Failed to parse json request"
+  end
+
+  test "GET /api/v1/valhalla/route leaves plus signs and already-encoded bytes as they are",
+       %{conn: conn, bypass: bypass} do
+    query = "json=%7B%22name%22%3A%22a+b%2Bc%25%22%7D&language=de-DE"
+
+    Bypass.expect_once(bypass, "GET", "/route", fn c ->
+      assert c.query_string == query
+      Plug.Conn.resp(c, 200, "{}")
+    end)
+
+    assert conn |> get("/api/v1/valhalla/route?" <> query) |> Map.get(:status) == 200
   end
 end

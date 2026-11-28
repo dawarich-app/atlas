@@ -42,5 +42,12 @@ defmodule Atlas.Maps.Upstream.ValhallaPassthrough do
   end
 
   defp qs(""), do: ""
-  defp qs(query_string), do: "?" <> query_string
+
+  # Valhalla's docs put raw JSON in the query (`?json={"locations":…}`). The
+  # HTTP client refuses `{`, `"` and spaces in a request target, so encode what
+  # a query may not hold; already-encoded `%XX` and Valhalla's own `=`/`&` stay.
+  defp qs(query_string), do: "?" <> URI.encode(query_string, &query_char?/1)
+
+  defp query_char?(char),
+    do: char == ?% or URI.char_unreserved?(char) or char in ~c"!$&'()*+,;=:@/?"
 end

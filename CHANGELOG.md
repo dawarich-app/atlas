@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
-- `GET /api/v1/valhalla/route` passes a Valhalla `/route` request through unchanged and returns Valhalla's status and body untouched, the way `/api/v1/photon/*` does for Photon. Every Valhalla route option is available, including alternates, via points and costing options, and Valhalla's own errors and content type (GPX, PBF) reach the caller. A Valhalla that does not answer in time is a 504. Only `/route` is mirrored.
+- `GET /api/v1/valhalla/route` passes a Valhalla `/route` request through unchanged and returns Valhalla's status and body untouched, the way `/api/v1/photon/*` does for Photon. Every Valhalla route option is available, including alternates, via points and costing options, and Valhalla's own errors and content type (GPX, PBF) reach the caller. A Valhalla that cannot be reached is a 503 and one that does not answer in time a 504. Raw JSON in the query (`?json={…}`, as in Valhalla's docs) works, and a non-JSON `Accept` header (for a GPX or PBF `format`) is no longer refused. Only `/route` is mirrored.
 
 ### Changed
 - The setup wizard has three steps instead of four: **Where** (regions), **What** (features) and **Install**. The review step is gone, the public transport engine choice moved under **Advanced**, and installation progress uses plain service names.

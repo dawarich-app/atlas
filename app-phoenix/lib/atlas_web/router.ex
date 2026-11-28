@@ -6,6 +6,12 @@ defmodule AtlasWeb.Router do
     plug OpenApiSpex.Plug.PutApiSpec, module: AtlasWeb.ApiSpec
   end
 
+  # Raw upstream mirrors answer in the upstream's own format (GPX, PBF), so a
+  # client may ask for it; no JSON-only Accept check.
+  pipeline :api_raw do
+    plug OpenApiSpex.Plug.PutApiSpec, module: AtlasWeb.ApiSpec
+  end
+
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session
@@ -38,11 +44,15 @@ defmodule AtlasWeb.Router do
     get "/photon/lookup", PhotonController, :lookup
     get "/photon/status", PhotonController, :status
 
-    get "/valhalla/route", ValhallaController, :route
-
     get "/version", VersionController, :show
     get "/health", HealthController, :show
     get "/coverage", CoverageController, :show
+  end
+
+  scope "/api/v1", AtlasWeb.Api.V1 do
+    pipe_through :api_raw
+
+    get "/valhalla/route", ValhallaController, :route
   end
 
   scope "/api" do

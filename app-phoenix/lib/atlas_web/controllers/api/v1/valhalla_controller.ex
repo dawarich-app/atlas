@@ -13,20 +13,33 @@ defmodule AtlasWeb.Api.V1.ValhallaController do
 
   operation(:route,
     summary: "Raw Valhalla route passthrough (Valhalla /route)",
+    description: """
+    Hands the query string to Valhalla's /route and returns its status, body and
+    content type untouched. The response is JSON unless the request asks Valhalla
+    for another `format` (GPX, PBF). Use it for options /api/v1/route does not
+    offer (alternates, via points, every costing option); use /api/v1/route for
+    Atlas's stable route envelope.
+    """,
     parameters: [
       parameter(
         :json,
         :query,
         :string,
-        "A Valhalla /route request as JSON, exactly as Valhalla takes it",
+        "A Valhalla /route request as JSON, exactly as Valhalla takes it (Valhalla rejects a request without it)",
         required: true
       )
     ],
     responses: %{
-      200 => response("Valhalla route", "application/json", @raw_schema),
+      200 =>
+        response("Valhalla route (format follows the request)", "application/json", @raw_schema),
       400 => response("Valhalla's own error", "application/json", @raw_schema),
       503 => response("Valhalla unreachable", "application/json", Schemas.Error),
-      504 => response("Valhalla did not answer in time", "application/json", Schemas.Error)
+      504 =>
+        response(
+          "Valhalla did not answer or accept the connection in time",
+          "application/json",
+          Schemas.Error
+        )
     }
   )
 
