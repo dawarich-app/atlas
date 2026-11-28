@@ -7,14 +7,15 @@ defmodule Atlas.Control.Onboarding do
     Preflight,
     RegionApplier,
     RegionCatalog,
-    RegionTree,
     Safe,
     Service,
     ServiceState,
+    TimetablePlan,
     TransitSources
   }
 
   alias Atlas.{Repo, Settings}
+  require Logger
 
   @topic "control:onboarding"
   @capabilities ~w(search places routing transit)
@@ -84,41 +85,9 @@ defmodule Atlas.Control.Onboarding do
     end
   end
 
-  @doc """
-  Timetable status per selected region when transit is chosen: a connected source,
-  a catalog provider that install will connect, or nothing.
-  """
-  def timetable_plan(draft, catalog) do
-    if "transit" in draft["capabilities"] do
-      sources = TransitSources.all()
-      enabled = Enum.filter(sources, & &1["enabled"])
-      known = MapSet.new(sources, & &1["id"])
-      # A provider the user already has (even turned off) is theirs to manage, not ours to offer.
-      providers = Enum.reject(TransitSources.catalog(), &MapSet.member?(known, &1["id"]))
-
-      for name <- draft["regions"], region = Enum.find(catalog, &(&1.name == name)) do
-        {region, timetable_for(name, enabled, providers, catalog)}
-      end
-    else
-      []
-    end
-  end
-
-  defp timetable_for(name, enabled, providers, catalog) do
-    covers? = fn source ->
-      Enum.any?(source["regions"] || [], &RegionTree.within?(&1, name, catalog))
-    end
-
-    cond do
-      source = Enum.find(enabled, covers?) -> {:configured, source}
-      provider = Enum.find(providers, covers?) -> {:catalog, provider}
-      true -> :missing
-    end
-  end
-
   defp connect_catalog_timetables(draft) do
     draft
-    |> timetable_plan(RegionCatalog.all())
+    |> TimetablePlan.for_draft(RegionCatalog.all())
     |> Enum.flat_map(fn
       {_, {:catalog, provider}} -> [provider["id"]]
       _ -> []
@@ -126,8 +95,12 @@ defmodule Atlas.Control.Onboarding do
     |> Enum.uniq()
     |> Enum.reduce_while(:ok, fn id, :ok ->
       case TransitSources.connect(id) do
-        :ok -> {:cont, :ok}
-        error -> {:halt, error}
+        :ok ->
+          {:cont, :ok}
+
+        error ->
+          Logger.warning("Setup could not connect timetable #{id}: #{inspect(error)}")
+          {:halt, error}
       end
     end)
   end
@@ -172,23 +145,9 @@ defmodule Atlas.Control.Onboarding do
 
   @impl true
   def handle_call({:install, draft}, _from, state) do
-    cond do
-      state.worker != nil or (state.job && state.job["status"] in ~w(preparing starting waiting)) ->
-        {:reply, {:error, "An installation is already in progress."}, state}
-
-      validate(draft) != :ok ->
-        {:reply, validate(draft), state}
-
-      state.preflight.() == [] or not Preflight.healthy?(state.preflight.()) ->
-        {:reply,
-         {:error, "Installation checks are not ready or have failed. Check the details below."},
-         state}
-
-      true ->
-        case connect_catalog_timetables(draft) do
-          :ok -> start_install(state, draft)
-          {:error, message} -> {:reply, {:error, message}, state}
-        end
+    case install_blocker(draft, state) || connect_catalog_timetables(draft) do
+      :ok -> start_install(state, draft)
+      error -> {:reply, error, state}
     end
   end
 
@@ -198,6 +157,22 @@ defmodule Atlas.Control.Onboarding do
       {:reply, :ok, launch(state, [name])}
     else
       {:reply, {:error, "This service cannot be retried yet."}, state}
+    end
+  end
+
+  defp install_blocker(draft, state) do
+    cond do
+      state.worker != nil or (state.job && state.job["status"] in ~w(preparing starting waiting)) ->
+        {:error, "An installation is already in progress."}
+
+      validate(draft) != :ok ->
+        validate(draft)
+
+      state.preflight.() == [] or not Preflight.healthy?(state.preflight.()) ->
+        {:error, "Installation checks are not ready or have failed. Check the details below."}
+
+      true ->
+        nil
     end
   end
 

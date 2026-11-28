@@ -18,21 +18,34 @@ defmodule AtlasWeb.SetupLive.InstallStep do
     draft = (assigns.job && assigns.job["draft"]) || assigns.draft
     status = assigns.job && assigns.job["status"]
 
+    picked = selected(draft["regions"], assigns.regions)
+
     assigns =
       assign(assigns,
         services: Onboarding.services(draft),
         status: status,
-        place: draft["regions"] |> selected(assigns.regions) |> place_names()
+        place: place_names(picked),
+        map: map_path(view(picked), %{}),
+        tries: tries(draft["capabilities"], picked, assigns.statuses),
+        ready: status == "complete" and all_ready?(Onboarding.services(draft), assigns.statuses)
       )
 
     ~H"""
     <section class="rounded-2xl bg-base-100 p-5 shadow-sm sm:p-8" aria-live="polite">
-      <.title>{if @status == "complete", do: "Atlas is ready", else: "Setting up #{@place}"}</.title>
-      <p class="mt-2 text-base-content/65">
-        {if @status == "complete",
-          do: "Everything you picked is ready.",
-          else: "You can close this page — setup keeps going."}
+      <.title>{title(@status, @ready, @place)}</.title>
+      <p :if={@status != "complete"} class="mt-2 text-base-content/65">
+        You can close this page — setup keeps going.
       </p>
+      <nav :if={@status == "complete" and @tries != []} aria-label="Try it" class="mt-5">
+        <p class="text-sm font-semibold text-base-content/70">Try it in {@place}</p>
+        <ul class="mt-2 flex flex-wrap gap-2">
+          <li :for={{label, icon_name, path} <- @tries}>
+            <.link navigate={path} class="btn btn-outline btn-sm gap-2">
+              {icon(icon_name, class: "size-4")}{label}
+            </.link>
+          </li>
+        </ul>
+      </nav>
       <p :if={@job && @job["error"]} role="alert" class="mt-4 rounded-lg bg-error/10 p-3 text-sm text-error break-words">
         {@job["error"]}
       </p>
@@ -51,6 +64,7 @@ defmodule AtlasWeb.SetupLive.InstallStep do
                 value={@statuses[name].progress}
                 aria-label={service_label(name) <> " progress"}
               ></progress>
+              {if ready?(@statuses[name]), do: icon("check", class: "size-4")}
               {service_state(@statuses[name])}
             </span>
           </div>
@@ -100,7 +114,10 @@ defmodule AtlasWeb.SetupLive.InstallStep do
           >
             Try again
           </button>
-          <button phx-click="skip" class="btn btn-primary">Open map</button>
+          <.link :if={@status == "complete"} navigate={@map} class="btn btn-primary">Open map</.link>
+          <button :if={@status != "complete"} phx-click="skip" class="btn btn-primary">
+            Open map
+          </button>
         </div>
       </footer>
     </section>
@@ -113,10 +130,93 @@ defmodule AtlasWeb.SetupLive.InstallStep do
   defp service_label(_), do: "Public transport"
 
   defp service_state(nil), do: "Waiting"
-  defp service_state(%{ready?: true, enabled?: true}), do: "✓ Ready"
+  defp service_state(%{ready?: true, enabled?: true}), do: "Ready"
   defp service_state(%{enabled?: false}), do: "Waiting"
-  defp service_state(%{phase: phase}) when is_binary(phase) and phase != "", do: phase
+
+  defp service_state(%{phase: phase}) when is_binary(phase) and phase != "",
+    do: phase_label(phase)
+
   defp service_state(%{status: status}), do: status |> to_string() |> String.capitalize()
+
+  @doc "A service phase in words. The log can say ready before health checks pass."
+  def phase_label("ready"), do: "Starting"
+  def phase_label(phase), do: phase |> String.replace(~w(- _), " ") |> String.capitalize()
+
+  defp title("complete", true, _place), do: "Atlas is ready"
+  defp title("complete", false, _place), do: "Almost ready"
+  defp title(_status, _ready, place), do: "Setting up #{place}"
+
+  @doc "True when every service answers; a service with no snapshot yet does not hold this up."
+  def all_ready?(services, statuses),
+    do: Enum.all?(services, &(statuses[&1] == nil or ready?(statuses[&1])))
+
+  @doc """
+  One thing to try per installed feature whose service already answers, opened
+  on the installed region.
+  """
+  def tries(capabilities, picked, statuses) do
+    view = view(picked)
+    first = List.first(picked)
+
+    [
+      {"search", "Find an address", "search", in_region(view, %{"q" => first && short(first)})},
+      {"routing", "Plan a route", "route", %{"panel" => "route"}},
+      {"transit", "Trip by train or bus", "train-front",
+       %{"panel" => "route", "mode" => "transit"}},
+      {"places", "Cafés nearby", "coffee", cafes(view)}
+    ]
+    |> Enum.filter(fn {capability, _, _, _} ->
+      capability in capabilities and answers?(capability, statuses)
+    end)
+    |> Enum.map(fn {_, label, icon, params} -> {label, icon, map_path(view, params)} end)
+  end
+
+  @services %{
+    "search" => ~w(photon),
+    "routing" => ~w(valhalla),
+    "places" => ~w(overpass),
+    "transit" => ~w(motis otp)
+  }
+
+  # Unknown everywhere (no snapshot yet) still offers it; otherwise one must be ready.
+  defp answers?(capability, statuses) do
+    known = @services[capability] |> Enum.map(&statuses[&1]) |> Enum.reject(&is_nil/1)
+    known == [] or Enum.any?(known, &ready?/1)
+  end
+
+  # Address search covers the COUNTRY_CODE country, which may differ from the
+  # region; keep the first try inside the region the user just installed.
+  defp in_region(nil, params), do: params
+
+  defp in_region(view, params),
+    do: Map.merge(params, %{"scope" => "area", "bbox" => Enum.join(view, ",")})
+
+  # ponytail: cafés around the region's centre; a country's centre can be rural.
+  defp cafes(nil), do: %{"categories" => "cafe"}
+
+  defp cafes([w, s, e, n]) do
+    {x, y} = {(w + e) / 2, (s + n) / 2}
+    box = Enum.map_join([x - 0.02, y - 0.015, x + 0.02, y + 0.015], ",", &Float.round(&1, 4))
+    %{"categories" => "cafe", "scope" => "area", "bbox" => box}
+  end
+
+  defp view(picked) do
+    case Enum.filter(Enum.map(picked, & &1.bbox), &is_list/1) do
+      [] ->
+        nil
+
+      boxes ->
+        boxes
+        |> Enum.zip_with(& &1)
+        |> then(fn [w, s, e, n] -> [Enum.min(w), Enum.min(s), Enum.max(e), Enum.max(n)] end)
+    end
+  end
+
+  defp map_path(view, params) do
+    params = if view, do: Map.put(params, "view", Enum.join(view, ",")), else: params
+    query = params |> Enum.reject(fn {_, v} -> v in [nil, ""] end) |> URI.encode_query()
+    if query == "", do: "/", else: "/?" <> query
+  end
 
   defp ready?(status), do: match?(%{ready?: true, enabled?: true}, status)
 

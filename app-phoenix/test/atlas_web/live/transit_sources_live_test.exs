@@ -17,6 +17,12 @@ defmodule AtlasWeb.TransitSourcesLiveTest do
     assert has_element?(view, "#source-vbb", "Live times off")
     {:ok, refreshed, _} = live(conn, ~p"/transport-data")
     assert has_element?(refreshed, "#source-vbb", "Live times off")
+
+    {:ok, from_what, _} = live(conn, ~p"/transport-data?from=setup&step=2")
+    assert has_element?(from_what, "a[href='/setup?step=2']", "Back to setup")
+    # The wizard has no step 3 to return to by link.
+    {:ok, stale, _} = live(conn, ~p"/transport-data?from=setup&step=3")
+    assert has_element?(stale, "a[href='/setup']", "Back to setup")
   end
 
   test "add a manual schedule-only source and do not render its secret", %{conn: conn} do

@@ -22,7 +22,7 @@ defmodule AtlasWeb.TransitSourcesLive do
      |> load(), layout: false}
   end
 
-  defp return_path(%{"from" => "setup", "step" => step}) when step in ~w(1 2 3),
+  defp return_path(%{"from" => "setup", "step" => step}) when step in ~w(1 2),
     do: "/setup?step=" <> step
 
   defp return_path(%{"from" => "setup"}), do: "/setup"

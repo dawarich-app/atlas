@@ -17,6 +17,27 @@ defmodule Atlas.Control.RegionTree do
     end
   end
 
+  @doc """
+  Toggle `name` in the picked list. Picking a region absorbs the picked regions
+  inside it; a region inside a picked one is already covered and stays out.
+  """
+  def toggle(picked, name, catalog) do
+    cond do
+      name in picked -> List.delete(picked, name)
+      Enum.any?(picked, &within?(name, &1, catalog)) -> picked
+      true -> Enum.reject(picked, &within?(&1, name, catalog)) ++ [name]
+    end
+  end
+
+  @doc "Drop picks missing from the catalog or inside another pick."
+  def normalize(picked, catalog) do
+    known = MapSet.new(catalog, & &1.name)
+
+    picked
+    |> Enum.filter(&MapSet.member?(known, &1))
+    |> Enum.reduce([], &if(&1 in &2, do: &2, else: toggle(&2, &1, catalog)))
+  end
+
   defp climb(name, name, _by_name, _seen), do: true
   defp climb(nil, _ancestor, _by_name, _seen), do: false
 

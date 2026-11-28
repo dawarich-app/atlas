@@ -38,5 +38,9 @@ defmodule Atlas.Control.CatalogContainmentTest do
     assert within["gf:bayern"] == ["gf:europe", "gf:germany"]
     assert within["gf:no-shape"] == ["gf:europe", "gf:germany"]
     assert within["gf:europe"] == []
+
+    bbox = entries |> CatalogContainment.annotate(shapes) |> Map.new(&{&1["name"], &1["bbox"]})
+    assert bbox["bbbike:berlin"] == [24, 24, 26, 26]
+    assert bbox["gf:no-shape"] == nil
   end
 end

@@ -11,7 +11,7 @@ defmodule Atlas.Control.CatalogContainment do
   """
   alias Atlas.Control.Containment
 
-  @doc "Add a sorted `\"within\"` list to every entry."
+  @doc ~s(Add a sorted `"within"` list and the outline's `"bbox"` to every entry.)
   def annotate(entries, shapes) do
     by_name = Map.new(entries, &{&1["name"], &1})
     shaped = Enum.filter(entries, &shapes[&1["name"]])
@@ -19,7 +19,10 @@ defmodule Atlas.Control.CatalogContainment do
     Enum.map(entries, fn e ->
       base = nested(e, by_name) ++ geometric(e["name"], shaped, shapes)
       within = base ++ Enum.flat_map(base, &nested(by_name[&1], by_name))
-      Map.put(e, "within", within |> Enum.uniq() |> Enum.sort())
+
+      e
+      |> Map.put("within", within |> Enum.uniq() |> Enum.sort())
+      |> Map.put("bbox", bounds(shapes[e["name"]]))
     end)
   end
 
@@ -50,6 +53,13 @@ defmodule Atlas.Control.CatalogContainment do
       _, acc -> acc
     end)
   end
+
+  # Rounded to ~100 m; the map only needs a view to open on.
+  defp bounds(nil), do: nil
+  defp bounds(shape), do: shape |> Containment.bounds() |> Enum.map(&round_coord/1)
+
+  defp round_coord(c) when is_integer(c), do: c
+  defp round_coord(c), do: Float.round(c * 1.0, 3)
 
   defp geometric(name, shaped, shapes) do
     case shapes[name] do

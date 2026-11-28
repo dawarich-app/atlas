@@ -4,7 +4,7 @@ defmodule AtlasWeb.SetupLive.WhatStep do
 
   import AtlasWeb.SetupLive.Components
 
-  alias Atlas.Control.{Preflight, RegionCatalog}
+  alias Atlas.Control.{Preflight, RegionCatalog, TimetablePlan}
 
   @capabilities [
     {"search", "Search addresses", "Find streets and places by name."},
@@ -67,7 +67,7 @@ defmodule AtlasWeb.SetupLive.WhatStep do
                 )
               ]}
             >
-              {if name in @draft["capabilities"], do: "✓"}
+              {if name in @draft["capabilities"], do: icon("check", class: "size-3.5")}
             </span>
           </button>
           <div
@@ -79,6 +79,7 @@ defmodule AtlasWeb.SetupLive.WhatStep do
               region={region}
               status={status}
               form={@timetable_form}
+              catalog={@regions}
             />
           </div>
         </div>
@@ -143,6 +144,7 @@ defmodule AtlasWeb.SetupLive.WhatStep do
   attr :region, :any, required: true
   attr :status, :any, required: true
   attr :form, :map, default: nil
+  attr :catalog, :list, default: []
 
   defp timetable(%{status: :missing} = assigns) do
     ~H"""
@@ -195,12 +197,30 @@ defmodule AtlasWeb.SetupLive.WhatStep do
     """
   end
 
-  defp timetable(%{status: {_, source}} = assigns) do
+  defp timetable(%{status: {:off, source}} = assigns) do
     assigns = assign(assigns, source: source)
 
     ~H"""
-    <p data-role="timetable" class="text-sm font-semibold text-success">
-      ✓ Timetable: {@source["name"]}{if live?(@source), do: " · live times"}
+    <p data-role="timetable" class="text-sm">
+      {@source["name"]} is turned off. Turn it on in
+      <.link navigate="/transport-data?from=setup&step=2" class="link">Transport data</.link>
+    </p>
+    """
+  end
+
+  defp timetable(%{status: {_, source}} = assigns) do
+    assigns =
+      assign(assigns,
+        source: source,
+        part?: not TimetablePlan.covers_all?(source, assigns.region.name, assigns.catalog)
+      )
+
+    ~H"""
+    <p data-role="timetable" class="flex items-start gap-1.5 text-sm font-semibold text-success">
+      {icon("check", class: "mt-0.5 size-4 shrink-0")}
+      <span>
+        Timetable{if @part?, do: " for part of #{short(@region)}"}: {@source["name"]}{if live?(@source), do: " · live times"}
+      </span>
     </p>
     """
   end

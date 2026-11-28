@@ -107,12 +107,12 @@ defmodule Atlas.Control.TransitSourcesTest do
     catalog = [Atlas.Control.RegionCatalog.find("berlin")]
 
     assert [{_, {:configured, %{"id" => "vbb"}}}] =
-             Atlas.Control.Onboarding.timetable_plan(draft, catalog)
+             Atlas.Control.TimetablePlan.for_draft(draft, catalog)
 
     assert :ok = TransitSources.toggle("vbb", "enabled")
 
-    assert [{%{name: "berlin"}, :missing}] =
-             Atlas.Control.Onboarding.timetable_plan(draft, catalog)
+    assert [{%{name: "berlin"}, {:off, %{"id" => "vbb"}}}] =
+             Atlas.Control.TimetablePlan.for_draft(draft, catalog)
 
     assert :ok = Atlas.Control.Onboarding.validate(draft, catalog)
   end

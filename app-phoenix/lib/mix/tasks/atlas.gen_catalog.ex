@@ -15,7 +15,7 @@ defmodule Mix.Tasks.Atlas.GenCatalog do
       mix atlas.gen_catalog \\
         --geofabrik-file index-v1.json \\
         --bbbike-file bbbike-index.html \\
-        --no-sizes
+        --no-sizes --no-shapes
 
   Options:
 
@@ -30,9 +30,12 @@ defmodule Mix.Tasks.Atlas.GenCatalog do
                                  offline / egress-blocked generation.
     * `--no-shapes`            — skip the BBBike `.poly` fetches; cities then get no
                                  geometric `within` entries (nothing absorbs them).
+    * `--outlines PATH`        — where to write the setup globe's region outlines
+                                 (default `priv/static/regions/outlines.json`, or
+                                 next to `--out` when that is given)
   """
   use Mix.Task
-  alias Atlas.Control.CatalogGenerator
+  alias Atlas.Control.{CatalogGenerator, RegionOutlines}
 
   @shortdoc "Regenerate priv/regions/catalog.json from Geofabrik + BBBike."
   @geofabrik_url "https://download.geofabrik.de/index-v1.json"
@@ -53,7 +56,8 @@ defmodule Mix.Tasks.Atlas.GenCatalog do
           bbbike_file: :string,
           no_geofabrik: :boolean,
           no_sizes: :boolean,
-          no_shapes: :boolean
+          no_shapes: :boolean,
+          outlines: :string
         ]
       )
 
@@ -70,17 +74,25 @@ defmodule Mix.Tasks.Atlas.GenCatalog do
 
     head_fun = if opts[:no_sizes], do: fn _ -> {:error, :skipped} end, else: &head_size/1
     poly_fun = if opts[:no_shapes], do: fn _ -> {:error, :skipped} end, else: &get_poly/1
-    entries = CatalogGenerator.build(geofabrik, cities, head_fun, poly_fun)
+    {entries, shapes} = CatalogGenerator.build_all(geofabrik, cities, head_fun, poly_fun)
     nulls = Enum.count(entries, &is_nil(&1["pbf_bytes"]))
 
     case CatalogGenerator.write(entries, out) do
       :ok ->
         Mix.shell().info("Wrote #{length(entries)} entries (#{nulls} without size) -> #{out}")
+        outlines = opts[:outlines] || outlines_path(opts[:out])
+        :ok = shapes |> RegionOutlines.collection() |> RegionOutlines.write(outlines)
+        Mix.shell().info("Wrote outlines for #{map_size(shapes)} regions -> #{outlines}")
 
       {:error, msg} ->
         Mix.raise("catalog invalid: #{msg}")
     end
   end
+
+  # With --out the outlines go next to that catalog, so a scratch run never
+  # overwrites the shipped file.
+  defp outlines_path(nil), do: Path.join(:code.priv_dir(:atlas), "static/regions/outlines.json")
+  defp outlines_path(out), do: Path.join(Path.dirname(out), "outlines.json")
 
   defp load_geofabrik(nil), do: Req.get!(@geofabrik_url).body
   defp load_geofabrik(path), do: path |> File.read!() |> Jason.decode!()

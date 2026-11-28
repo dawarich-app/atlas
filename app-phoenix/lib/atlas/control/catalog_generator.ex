@@ -400,16 +400,28 @@ defmodule Atlas.Control.CatalogGenerator do
   end
 
   @doc "Assemble the full catalog: geofabrik + bbbike, size-enriched, sorted."
-  def build(geofabrik_index, bbbike_cities, head_fun, poly_fun \\ fn _ -> {:error, :skipped} end) do
-    (from_geofabrik(geofabrik_index) ++ from_bbbike(bbbike_cities))
-    |> reconcile_parents()
-    |> Atlas.Control.CatalogFixups.apply()
-    |> then(
-      &CatalogContainment.annotate(&1, CatalogContainment.shapes(geofabrik_index, &1, poly_fun))
-    )
-    |> enrich_sizes(head_fun)
-    |> Enum.sort_by(& &1["name"])
+  def build(geofabrik_index, bbbike_cities, head_fun, poly_fun \\ &skip_poly/1),
+    do: elem(build_all(geofabrik_index, bbbike_cities, head_fun, poly_fun), 0)
+
+  @doc "Like `build/4`, also returning the outline shapes the entries were annotated from."
+  def build_all(geofabrik_index, bbbike_cities, head_fun, poly_fun) do
+    entries =
+      (from_geofabrik(geofabrik_index) ++ from_bbbike(bbbike_cities))
+      |> reconcile_parents()
+      |> Atlas.Control.CatalogFixups.apply()
+
+    shapes = CatalogContainment.shapes(geofabrik_index, entries, poly_fun)
+
+    entries =
+      entries
+      |> CatalogContainment.annotate(shapes)
+      |> enrich_sizes(head_fun)
+      |> Enum.sort_by(& &1["name"])
+
+    {entries, shapes}
   end
+
+  defp skip_poly(_url), do: {:error, :skipped}
 
   @doc """
   Null out any `parent` that doesn't resolve to an existing entry so the entry

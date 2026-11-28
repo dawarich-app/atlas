@@ -2,7 +2,7 @@ defmodule AtlasWeb.SetupLive do
   use AtlasWeb, :live_view
 
   alias AtlasWeb.Layouts
-  alias AtlasWeb.SetupLive.{InstallStep, WhatStep, WhereStep}
+  alias AtlasWeb.SetupLive.{Components, Entry, InstallStep, WhatStep, WhereStep}
 
   alias Atlas.Control.{
     ApplyTimeline,
@@ -11,6 +11,7 @@ defmodule AtlasWeb.SetupLive do
     RegionCatalog,
     RegionTree,
     Safe,
+    TimetablePlan,
     TransitSources
   }
 
@@ -23,16 +24,9 @@ defmodule AtlasWeb.SetupLive do
     end
 
     job = Onboarding.job()
-    draft = Onboarding.draft()
-
-    step =
-      cond do
-        job && job["status"] in ~w(preparing starting waiting) -> 3
-        params["step"] in ~w(1 2) -> String.to_integer(params["step"])
-        job && job["status"] == "failed" -> 3
-        # Drafts from the old four-step wizard may hold step 4.
-        true -> min(draft["step"], 3)
-      end
+    regions = RegionCatalog.all()
+    draft = Entry.draft(Onboarding.draft(), job, regions)
+    step = Entry.step(job, params, draft)
 
     {:ok,
      socket
@@ -40,8 +34,9 @@ defmodule AtlasWeb.SetupLive do
        page_title: "Set up Atlas",
        draft: draft,
        step: step,
-       regions: RegionCatalog.all(),
+       regions: regions,
        query: "",
+       notice: nil,
        job: job,
        error: nil,
        checks: Preflight.results(),
@@ -52,16 +47,23 @@ defmodule AtlasWeb.SetupLive do
        statuses: snapshots(),
        timetable_form: nil
      )
-     |> assign_plan(), layout: false}
+     |> assign_plan()
+     |> push_globe(), layout: false}
   end
 
   @impl true
   def handle_event("region_search", %{"query" => query}, socket),
-    do: {:noreply, assign(socket, query: query)}
+    do: {:noreply, assign(socket, query: query, notice: nil)}
 
   def handle_event("region", %{"name" => name}, socket) do
     if socket.assigns.step == 1 and Enum.any?(socket.assigns.regions, &(&1.name == name)) do
-      {:noreply, save(socket, "regions", pick_region(socket, name))}
+      %{draft: %{"regions" => picked}, regions: catalog} = socket.assigns
+      picks = RegionTree.toggle(picked, name, catalog)
+
+      {:noreply,
+       socket
+       |> save("regions", picks)
+       |> assign(query: "", notice: WhereStep.absorbed_notice(picked, picks, name, catalog))}
     else
       {:noreply, socket}
     end
@@ -189,31 +191,31 @@ defmodule AtlasWeb.SetupLive do
   def handle_info(_, socket), do: {:noreply, socket}
 
   defp step(socket, number),
-    do: socket |> save("step", number) |> assign(step: number, error: nil, timetable_form: nil)
+    do:
+      socket
+      |> save("step", number)
+      |> assign(step: number, error: nil, timetable_form: nil, notice: nil)
+      # A step change can mount a fresh globe (Back from Install).
+      |> push_globe()
 
   defp save(socket, key, value) do
     draft = Map.put(socket.assigns.draft, key, value)
     Onboarding.save_draft(draft)
-    socket |> assign(draft: draft, error: nil) |> assign_plan()
+    socket = socket |> assign(draft: draft, error: nil) |> assign_plan()
+    if key == "regions", do: push_globe(socket), else: socket
+  end
+
+  defp push_globe(socket) do
+    %{draft: %{"regions" => picks}, regions: catalog} = socket.assigns
+    keys = picks |> Components.selected(catalog) |> Enum.flat_map(& &1.outline_keys)
+    push_event(socket, "globe:regions", %{keys: Enum.uniq(keys), planet: "planet" in picks})
   end
 
   defp assign_plan(socket),
     do:
       assign(socket,
-        timetables: Onboarding.timetable_plan(socket.assigns.draft, socket.assigns.regions)
+        timetables: TimetablePlan.for_draft(socket.assigns.draft, socket.assigns.regions)
       )
-
-  # Picking a region absorbs the picked regions inside it; a region inside a
-  # picked one is already covered, so picking it changes nothing.
-  defp pick_region(socket, name) do
-    %{draft: %{"regions" => picked}, regions: catalog} = socket.assigns
-
-    cond do
-      name in picked -> List.delete(picked, name)
-      Enum.any?(picked, &RegionTree.within?(name, &1, catalog)) -> picked
-      true -> Enum.reject(picked, &RegionTree.within?(&1, name, catalog)) ++ [name]
-    end
-  end
 
   defp toggle(values, value),
     do: if(value in values, do: List.delete(values, value), else: values ++ [value])
@@ -228,57 +230,50 @@ defmodule AtlasWeb.SetupLive do
         id="setup-wizard"
         class="fixed inset-0 overflow-y-auto overscroll-contain bg-base-200 px-4 py-8 sm:py-12"
       >
-        <div class="mx-auto max-w-3xl">
+        <div class={["mx-auto", if(@step < 3, do: "max-w-6xl", else: "max-w-3xl")]}>
           <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
-            <ol class="flex flex-wrap items-center gap-2 text-sm" aria-label="Setup progress">
-              <li
-                :for={{title, n} <- [{"Where", 1}, {"What", 2}, {"Install", 3}]}
-                aria-current={if @step == n, do: "step"}
-                class={[
-                  "flex items-center gap-2 font-semibold",
-                  cond do
-                    @step == n -> "text-primary"
-                    @step > n -> "text-base-content"
-                    true -> "text-base-content/45"
-                  end
-                ]}
-              >
-                <span :if={n > 1} aria-hidden="true" class="h-0.5 w-4 bg-base-300"></span>
-                {n} {title}
-              </li>
-            </ol>
+            <Components.progress step={@step} />
             <button :if={@step < 3} phx-click="skip" class="btn btn-ghost btn-sm">
               Set up later
             </button>
           </header>
 
-          <WhereStep.render
-            :if={@step == 1}
-            draft={@draft}
-            regions={@regions}
-            query={@query}
-            error={@error}
-          />
-          <WhatStep.render
-            :if={@step == 2}
-            draft={@draft}
-            regions={@regions}
-            timetables={@timetables}
-            timetable_form={@timetable_form}
-            checks={@checks}
-            checking={@checking}
-            error={@error}
-          />
-          <InstallStep.render
-            :if={@step == 3}
-            draft={@draft}
-            regions={@regions}
-            job={@job}
-            statuses={@statuses}
-            timeline={@timeline}
-            installation_details_open={@installation_details_open}
-            error={@error}
-          />
+          <div class={[
+            "lg:grid lg:items-center lg:gap-10",
+            @step < 3 && "lg:grid-cols-[minmax(0,44rem)_minmax(0,1fr)]"
+          ]}>
+            <Components.globe :if={@step < 3} />
+            <div class="min-w-0 lg:order-1">
+            <WhereStep.render
+              :if={@step == 1}
+              draft={@draft}
+              regions={@regions}
+              query={@query}
+              notice={@notice}
+              error={@error}
+            />
+            <WhatStep.render
+              :if={@step == 2}
+              draft={@draft}
+              regions={@regions}
+              timetables={@timetables}
+              timetable_form={@timetable_form}
+              checks={@checks}
+              checking={@checking}
+              error={@error}
+            />
+            <InstallStep.render
+              :if={@step == 3}
+              draft={@draft}
+              regions={@regions}
+              job={@job}
+              statuses={@statuses}
+              timeline={@timeline}
+              installation_details_open={@installation_details_open}
+              error={@error}
+            />
+            </div>
+          </div>
         </div>
       </main>
       <AtlasWeb.Settings.LogsModal.logs_modal

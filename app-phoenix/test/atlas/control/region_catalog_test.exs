@@ -159,7 +159,8 @@ defmodule Atlas.Control.RegionCatalogTest do
           "name" => "bbbike:berlin",
           "parent" => "gf:germany",
           "pbf_url" => "https://x/berlin.pbf",
-          "within" => ["gf:germany"]
+          "within" => ["gf:germany"],
+          "bbox" => [13.0, 52.3, 13.8, 52.7]
         },
         %{
           "name" => "gf:mitte",
@@ -171,7 +172,41 @@ defmodule Atlas.Control.RegionCatalogTest do
 
     by = Map.new(RegionCatalog.all(dir), &{&1.name, &1})
     assert by["berlin"].within == ["germany"]
+    assert by["berlin"].bbox == [13.0, 52.3, 13.8, 52.7]
     assert by["gf:mitte"].within == ["berlin", "germany"]
+  end
+
+  test "all/1 gives every region the outline keys of the extracts it downloads", %{dir: dir} do
+    File.write!(
+      Path.join(dir, "berlin.env"),
+      "REGION_NAME=berlin\nPBF_URL=https://x/berlin.pbf\n"
+    )
+
+    File.write!(
+      Path.join(dir, "dach.env"),
+      "REGION_NAME=dach\nPBF_URLS=\"https://x/de.pbf https://x/at.pbf https://x/gone.pbf\"\n"
+    )
+
+    File.write!(
+      Path.join(dir, "orphan.env"),
+      "REGION_NAME=orphan\nPBF_URL=https://x/nowhere.pbf\n"
+    )
+
+    File.write!(
+      Path.join(dir, "catalog.json"),
+      Jason.encode!([
+        %{"name" => "bbbike:berlin", "pbf_url" => "https://x/berlin.pbf"},
+        %{"name" => "gf:germany", "pbf_url" => "https://x/de.pbf"},
+        %{"name" => "gf:austria", "pbf_url" => "https://x/at.pbf"},
+        %{"name" => "gf:france", "pbf_url" => "https://x/fr.pbf"}
+      ])
+    )
+
+    by = Map.new(RegionCatalog.all(dir), &{&1.name, &1.outline_keys})
+    assert by["berlin"] == ["bbbike:berlin"]
+    assert by["dach"] == ["gf:austria", "gf:germany"]
+    assert by["orphan"] == []
+    assert by["gf:france"] == ["gf:france"]
   end
 
   test "size_label/1 prefers real bytes, falls back to tier hint" do

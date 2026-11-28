@@ -25,7 +25,9 @@ defmodule Atlas.Control.RegionCatalog do
     :gtfs_url,
     :gtfs_name,
     :within,
-    iso: []
+    :bbox,
+    iso: [],
+    outline_keys: []
   ]
 
   @type t :: %__MODULE__{
@@ -40,6 +42,8 @@ defmodule Atlas.Control.RegionCatalog do
           gtfs_url: String.t() | nil,
           gtfs_name: String.t() | nil,
           within: [String.t()] | nil,
+          bbox: [number()] | nil,
+          outline_keys: [String.t()],
           iso: [String.t()]
         }
 
@@ -66,7 +70,15 @@ defmodule Atlas.Control.RegionCatalog do
     # download — adopt the baked entry's hierarchy position (parent/kind) so the
     # preset nests correctly, keep the curated name (apply/transit config keys on
     # it), and drop the baked duplicate.
-    enriched = Enum.map(curated, &enrich_from_baked(&1, baked_by_url))
+    # Outline keys name the baked extracts a region downloads, so the setup
+    # globe finds them even after a curated preset renames the entry.
+    enriched =
+      Enum.map(curated, fn c ->
+        keys = for url <- c.pbf_urls, b = baked_by_url[url], uniq: true, do: b.name
+        %{enrich_from_baked(c, baked_by_url) | outline_keys: Enum.sort(keys)}
+      end)
+
+    baked = Enum.map(baked, &%{&1 | outline_keys: [&1.name]})
 
     curated_names = MapSet.new(curated, & &1.name)
 
@@ -155,6 +167,7 @@ defmodule Atlas.Control.RegionCatalog do
           curated
           | parent: baked.parent,
             within: baked.within,
+            bbox: baked.bbox,
             kind: curated.kind || baked.kind,
             country_code: curated.country_code || baked.country_code,
             pbf_bytes: curated.pbf_bytes || baked.pbf_bytes,
@@ -238,6 +251,7 @@ defmodule Atlas.Control.RegionCatalog do
       kind: e["kind"],
       parent: e["parent"],
       within: e["within"],
+      bbox: e["bbox"],
       pbf_bytes: e["pbf_bytes"],
       iso: e["iso"] || []
     }

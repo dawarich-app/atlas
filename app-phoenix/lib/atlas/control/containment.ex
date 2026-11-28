@@ -103,6 +103,12 @@ defmodule Atlas.Control.Containment do
     end
   end
 
+  @doc "Outer bounds of a shape as `[west, south, east, north]`."
+  def bounds(shape) do
+    {w, s, e, n} = bbox(shape)
+    [w, s, e, n]
+  end
+
   defp bbox(shape) do
     {xs, ys} = shape |> Enum.flat_map(&hd/1) |> Enum.unzip()
     {Enum.min(xs), Enum.min(ys), Enum.max(xs), Enum.max(ys)}
