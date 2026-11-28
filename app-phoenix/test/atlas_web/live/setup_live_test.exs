@@ -112,6 +112,8 @@ defmodule AtlasWeb.SetupLiveTest do
 
     {:ok, view, _} = live(conn, ~p"/setup?step=1")
     assert has_element?(view, globe)
+    # Top-aligned: the card growing (timetables on step 2) never moves the globe.
+    assert has_element?(view, "#setup-layout[class*='lg:items-start'] #setup-globe")
 
     Onboarding.save_draft(%{Onboarding.draft() | "regions" => ["berlin"]})
     {:ok, view, _} = live(conn, ~p"/setup?step=2")

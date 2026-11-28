@@ -238,8 +238,8 @@ defmodule AtlasWeb.SetupLive do
             </button>
           </header>
 
-          <div class={[
-            "lg:grid lg:items-center lg:gap-10",
+          <div id="setup-layout" class={[
+            "lg:grid lg:items-start lg:gap-10",
             @step < 3 && "lg:grid-cols-[minmax(0,44rem)_minmax(0,1fr)]"
           ]}>
             <Components.globe :if={@step < 3} />
