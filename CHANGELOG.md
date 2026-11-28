@@ -4,6 +4,19 @@ All notable changes to Dawarich Atlas are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- The setup wizard has three steps instead of four: **Where** (regions), **What** (features) and **Install**. The review step is gone, the public transport engine choice moved under **Advanced**, and installation progress uses plain service names.
+- When Public transport is selected, the wizard shows the timetable for each chosen region and connects a matching catalog provider (such as VBB for Berlin) on install. Regions without one get an inline **Add timetable link** form instead of a trip to the Transport data page.
+- The Transport data page uses shorter copy.
+- Choosing a region in the setup wizard absorbs the regions already chosen inside it, and regions inside a chosen one show as **Included in …** instead of downloading twice. Containment comes from the extract outlines (Geofabrik polygons, BBBike city rectangles), so Brandenburg absorbs Berlin, while a border city such as Aachen, whose extract reaches into the Netherlands and Belgium, stays separate from Germany. A region is offered the timetables of the places inside it.
+- `mix atlas.gen_catalog` reads the Geofabrik index with outlines and each BBBike city's `.poly`, and stores a `within` list per catalog entry. `--no-shapes` skips the `.poly` fetches.
+
+### Fixed
+- US states now sit inside the United States in the region catalog (Geofabrik lists them under North America), and their names read "California" instead of "us/california". Geofabrik's `<br />` markup no longer shows in region names.
+- The VBB timetable now matches the Brandenburg region.
+
 ## [0.6.2] - 2026-09-27
 
 ### Added

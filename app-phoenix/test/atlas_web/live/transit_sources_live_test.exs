@@ -6,16 +6,17 @@ defmodule AtlasWeb.TransitSourcesLiveTest do
   test "find and connect a region provider, disable realtime, and return to wizard", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/transport-data?from=setup")
     assert has_element?(view, "a[href='/setup']", "Back to setup")
+    refute render(view) =~ "Street data is installed separately"
     view |> element("form[phx-change=search]") |> render_change(%{"query" => "Japan"})
-    assert render(view) =~ "No verified source"
+    assert render(view) =~ "Not in our list."
     view |> element("form[phx-change=search]") |> render_change(%{"query" => "Germany"})
     view |> element("button[phx-click=connect]") |> render_click()
     assert has_element?(view, "#source-vbb", "Not downloaded yet")
     view |> element("#source-vbb button[phx-value-field=realtime]") |> render_click()
     assert hd(TransitSources.enabled())["realtime"] == false
-    assert has_element?(view, "#source-vbb", "Live updates off")
+    assert has_element?(view, "#source-vbb", "Live times off")
     {:ok, refreshed, _} = live(conn, ~p"/transport-data")
-    assert has_element?(refreshed, "#source-vbb", "Live updates off")
+    assert has_element?(refreshed, "#source-vbb", "Live times off")
   end
 
   test "add a manual schedule-only source and do not render its secret", %{conn: conn} do
@@ -34,6 +35,7 @@ defmodule AtlasWeb.TransitSourcesLiveTest do
     )
     |> render_submit()
 
+    assert render(view) =~ "Saved. Not applied yet."
     assert render(view) =~ "Schedule only"
     assert render(view) =~ "API key saved"
     refute render(view) =~ "my-secret"

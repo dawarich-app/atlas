@@ -1,7 +1,7 @@
 defmodule Atlas.Control.OnboardingTest do
   use Atlas.DataCase, async: false
 
-  alias Atlas.Control.{Onboarding, RegionSelection, Seeder, Service}
+  alias Atlas.Control.{Onboarding, RegionSelection, Seeder, Service, TransitSources}
   alias Atlas.Settings
 
   defp draft(capabilities \\ ["routing"]) do
@@ -69,15 +69,54 @@ defmodule Atlas.Control.OnboardingTest do
     assert :ok = Onboarding.validate(draft(["transit"]))
   end
 
-  test "missing timetables warn only for affected regions and do not block installation" do
-    catalog = Atlas.Control.RegionCatalog.all()
+  test "timetable plan prefers configured sources, then catalog providers" do
+    regions = Atlas.Control.RegionCatalog.all()
     choice = %{draft(["transit"]) | "regions" => ["berlin", "germany"]}
-    assert Enum.map(Onboarding.missing_transit_regions(choice, catalog), & &1.name) == ["germany"]
-    assert Onboarding.missing_transit_regions(draft(["routing"]), catalog) == []
-    assert Onboarding.missing_transit_regions(draft(["transit"]), catalog) == []
+
+    assert [{%{name: "berlin"}, {:catalog, %{"id" => "vbb"}}}, {%{name: "gf:france"}, :missing}] =
+             Onboarding.timetable_plan(%{choice | "regions" => ["berlin", "gf:france"]}, regions)
+
+    # A country is offered the timetables of the places inside it.
+    assert [_, {%{name: "germany"}, {:catalog, %{"id" => "vbb"}}}] =
+             Onboarding.timetable_plan(choice, regions)
+
+    assert [{%{name: "gf:brandenburg"}, {:catalog, %{"id" => "vbb"}}}] =
+             Onboarding.timetable_plan(%{choice | "regions" => ["gf:brandenburg"]}, regions)
+
+    :ok =
+      TransitSources.add(%{
+        "name" => "Mine",
+        "url" => "https://example.test/de.zip",
+        "regions" => ["germany"]
+      })
+
+    assert [_, {_, {:configured, %{"name" => "Mine"}}}] =
+             Onboarding.timetable_plan(choice, regions)
+
+    assert Onboarding.timetable_plan(draft(["routing"]), regions) == []
+  end
+
+  test "install connects catalog timetables for transit once and still applies regions" do
     coordinator()
+    choice = %{draft(["transit"]) | "regions" => ["berlin", "germany"]}
     assert :ok = Onboarding.install(choice)
+    assert [%{"id" => "vbb", "enabled" => true}] = TransitSources.all()
     assert_receive {:apply, ["berlin", "germany"], [services: ["photon", "motis"]]}
+  end
+
+  test "install keeps a provider the user already connected and turned off" do
+    :ok = TransitSources.connect("vbb")
+    :ok = TransitSources.toggle("vbb", "enabled")
+    coordinator()
+    assert :ok = Onboarding.install(draft(["transit"]))
+    assert [%{"id" => "vbb", "enabled" => false}] = TransitSources.all()
+  end
+
+  test "install without transit connects nothing and stores step 3" do
+    coordinator()
+    assert :ok = Onboarding.install(draft(["routing"]))
+    refute TransitSources.configured?()
+    assert Onboarding.draft()["step"] == 3
   end
 
   test "Photon starts immediately while regional services wait for data and duplicate starts are rejected" do

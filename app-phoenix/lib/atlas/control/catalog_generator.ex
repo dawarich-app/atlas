@@ -6,11 +6,15 @@ defmodule Atlas.Control.CatalogGenerator do
 
   Catalog entries are plain maps with string keys, ready for `Jason.encode!/1`:
 
-      %{name, label, kind, source, parent, country_code, iso, pbf_url, pbf_bytes}
+      %{name, label, kind, source, parent, country_code, iso, pbf_url, pbf_bytes, within}
+
+  `within` lists every region whose extract contains the entry (see
+  `Atlas.Control.CatalogContainment`).
 
   `name` is a source-prefixed slug (`gf:germany`, `bbbike:berlin`) so it never
   collides with the curated `.env` presets or existing `region_selections` rows.
   """
+  alias Atlas.Control.CatalogContainment
 
   @doc "Geofabrik `index-v1-nogeom.json` (decoded) → catalog entries."
   def from_geofabrik(%{"features" => features}) do
@@ -396,9 +400,13 @@ defmodule Atlas.Control.CatalogGenerator do
   end
 
   @doc "Assemble the full catalog: geofabrik + bbbike, size-enriched, sorted."
-  def build(geofabrik_index, bbbike_cities, head_fun) do
+  def build(geofabrik_index, bbbike_cities, head_fun, poly_fun \\ fn _ -> {:error, :skipped} end) do
     (from_geofabrik(geofabrik_index) ++ from_bbbike(bbbike_cities))
     |> reconcile_parents()
+    |> Atlas.Control.CatalogFixups.apply()
+    |> then(
+      &CatalogContainment.annotate(&1, CatalogContainment.shapes(geofabrik_index, &1, poly_fun))
+    )
     |> enrich_sizes(head_fun)
     |> Enum.sort_by(& &1["name"])
   end

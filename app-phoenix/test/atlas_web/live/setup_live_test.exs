@@ -3,53 +3,173 @@ defmodule AtlasWeb.SetupLiveTest do
   import Phoenix.LiveViewTest
   alias Atlas.Control.{Onboarding, RegionSelection}
 
-  test "wizard saves choices, validates regions and preserves Settings draft", %{conn: conn} do
+  test "step 1 asks where first, requires a region and leaves Settings alone", %{conn: conn} do
     RegionSelection.toggle("germany")
     {:ok, view, _} = live(conn, ~p"/setup")
-    assert has_element?(view, "h2", "What would you like to do?")
-    view |> element("button[phx-value-name=transit]") |> render_click()
-    view |> element("button[phx-click=next]") |> render_click()
-    assert render(view) =~ "Where will you use Atlas?"
+    assert has_element?(view, "h2#setup-step-title", "Where will you use Atlas?")
+    assert has_element?(view, "button[phx-value-name='gf:france']")
+    refute render(view) =~ "Photon"
 
     assert view |> element("button[phx-click=next]") |> render_click() =~
-             "Choose at least one region"
+             "Choose at least one region."
 
-    view |> element("button[phx-value-name=germany]") |> render_click()
-
-    assert has_element?(view, "[data-role=coverage-warning]", "Germany")
     view |> element("button[phx-value-name=berlin]") |> render_click()
+    assert has_element?(view, "[aria-label='Selected regions'] button", "Berlin")
     view |> element("button[phx-click=next]") |> render_click()
-    assert has_element?(view, "[data-role=coverage-warning]", "You can continue")
-    assert render(view) =~ "Ready to install"
-    assert has_element?(view, "input[type=radio][value=motis][checked]")
-    assert has_element?(view, "button[phx-click=install][disabled]")
-    {:ok, refreshed, _} = live(conn, ~p"/setup")
-    assert render(refreshed) =~ "Ready to install"
-    assert Onboarding.draft()["regions"] == ["germany", "berlin"]
-    assert has_element?(refreshed, "[data-role=coverage-warning]", "Germany")
+    assert has_element?(view, "h2#setup-step-title", "What do you need in Berlin?")
+    assert Onboarding.draft()["regions"] == ["berlin"]
     assert RegionSelection.active_names() == ["germany"]
+
+    view |> element("#setup-back") |> render_click()
+    assert has_element?(view, "button[phx-value-name=berlin][aria-pressed=true]")
+    refute has_element?(view, "#setup-back")
   end
 
-  test "back from review preserves region and feature choices across both previous steps", %{
-    conn: conn
-  } do
+  test "choosing a country absorbs the regions already picked inside it", %{conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/setup")
+    view |> element("button[phx-value-name=berlin]") |> render_click()
+    view |> element("button[phx-value-name=germany]") |> render_click()
+    assert Onboarding.draft()["regions"] == ["germany"]
+    refute has_element?(view, "[aria-label='Selected regions'] button", "Berlin")
+    assert has_element?(view, "button[phx-value-name=berlin][disabled]", "Included in Germany")
+
+    # Clicking a covered region does not re-add it.
+    render_click(view, "region", %{"name" => "berlin"})
+    assert Onboarding.draft()["regions"] == ["germany"]
+
+    view |> element("[aria-label='Selected regions'] button", "Germany") |> render_click()
+    view |> element("button[phx-value-name=berlin]") |> render_click()
+    assert Onboarding.draft()["regions"] == ["berlin"]
+
+    # Containment follows the extract shapes, not only the catalog tree.
+    render_click(view, "region", %{"name" => "gf:brandenburg"})
+    assert Onboarding.draft()["regions"] == ["gf:brandenburg"]
+
+    # Aachen's extract reaches into the Netherlands and Belgium: Germany keeps it.
+    render_click(view, "region", %{"name" => "bbbike:aachen"})
+    render_click(view, "region", %{"name" => "germany"})
+    assert Onboarding.draft()["regions"] == ["bbbike:aachen", "germany"]
+  end
+
+  test "a draft saved by the old four-step wizard opens on a valid step", %{conn: conn} do
+    Onboarding.save_draft(%{
+      "capabilities" => ["routing"],
+      "regions" => ["berlin"],
+      "backend" => "motis",
+      "step" => 4
+    })
+
+    {:ok, view, _} = live(conn, ~p"/setup")
+    assert has_element?(view, "#setup-step-title")
+    assert has_element?(view, "[aria-current=step]", "Install")
+  end
+
+  test "headings name the chosen regions in words", %{conn: conn} do
     draft = %{
-      "capabilities" => ["routing", "transit"],
+      "capabilities" => ["routing"],
+      "regions" => ["berlin", "bbbike:london"],
+      "backend" => "motis",
+      "step" => 2
+    }
+
+    Onboarding.save_draft(draft)
+    {:ok, view, _} = live(conn, ~p"/setup")
+    assert has_element?(view, "#setup-step-title", "What do you need in Berlin and London?")
+
+    Onboarding.save_draft(%{draft | "regions" => ~w(berlin bbbike:london gf:france germany)})
+    {:ok, view, _} = live(conn, ~p"/setup")
+
+    assert has_element?(
+             view,
+             "#setup-step-title",
+             "What do you need in Berlin, London and 2 more?"
+           )
+
+    Atlas.Settings.set(
+      "setup_job",
+      Jason.encode!(%{"id" => "x", "draft" => draft, "status" => "waiting"})
+    )
+
+    {:ok, view, _} = live(conn, ~p"/setup")
+    assert has_element?(view, "#setup-step-title", "Setting up Berlin and London")
+  end
+
+  test "step 2 shows the catalog timetable and hides engine choice under Advanced", %{conn: conn} do
+    Onboarding.save_draft(%{
+      "capabilities" => ["transit"],
+      "regions" => ["berlin"],
+      "backend" => "motis",
+      "step" => 2
+    })
+
+    {:ok, view, _} = live(conn, ~p"/setup")
+    assert has_element?(view, "[data-role=timetable]", "Timetable: VBB · Berlin and Brandenburg")
+    assert has_element?(view, "details input[type=radio][value=motis][checked]")
+    assert has_element?(view, "button[phx-click=install]", "Install")
+    refute render(view) =~ "Ready to install"
+  end
+
+  test "missing timetable offers an inline link form that validates", %{conn: conn} do
+    Onboarding.save_draft(%{
+      "capabilities" => ["transit"],
+      "regions" => ["gf:france"],
+      "backend" => "motis",
+      "step" => 2
+    })
+
+    {:ok, view, _} = live(conn, ~p"/setup")
+    assert has_element?(view, "[data-role=timetable]", "No timetable for France yet")
+    view |> element("button[phx-click=add_timetable]", "Add timetable link") |> render_click()
+
+    html =
+      view
+      |> form("#timetable-form", timetable: %{name: "FR", url: "nope"})
+      |> render_submit()
+
+    assert html =~ "Enter an HTTP or HTTPS URL for the GTFS ZIP."
+    assert has_element?(view, "#timetable-form")
+
+    view
+    |> form("#timetable-form", timetable: %{name: "FR", url: "https://example.test/fr.zip"})
+    |> render_submit()
+
+    refute has_element?(view, "#timetable-form")
+    assert has_element?(view, "[data-role=timetable]", "Timetable: FR")
+  end
+
+  test "install waits for installation checks", %{conn: conn} do
+    Onboarding.save_draft(%{
+      "capabilities" => ["routing"],
+      "regions" => ["berlin"],
+      "backend" => "motis",
+      "step" => 2
+    })
+
+    {:ok, view, _} = live(conn, ~p"/setup")
+    assert has_element?(view, "button[phx-click=install][disabled]")
+    assert has_element?(view, "button[phx-click=recheck]", "Check again")
+  end
+
+  test "install step uses human labels and hides service ids", %{conn: conn} do
+    draft = %{
+      "capabilities" => ["routing"],
       "regions" => ["berlin"],
       "backend" => "motis",
       "step" => 3
     }
 
     Onboarding.save_draft(draft)
+
+    Atlas.Settings.set(
+      "setup_job",
+      Jason.encode!(%{"id" => "x", "draft" => draft, "status" => "waiting"})
+    )
+
     {:ok, view, _} = live(conn, ~p"/setup")
-    view |> element("#setup-back") |> render_click()
-    assert has_element?(view, "h2", "Where will you use Atlas?")
-    assert has_element?(view, "button[phx-value-name=berlin][aria-pressed=true]")
-    view |> element("#setup-back") |> render_click()
-    assert has_element?(view, "h2", "What would you like to do?")
-    assert has_element?(view, "button[phx-value-name=transit][aria-pressed=true]")
-    assert Onboarding.draft()["regions"] == ["berlin"]
-    refute has_element?(view, "#setup-back")
+    assert has_element?(view, "h2#setup-step-title", "Setting up Berlin")
+    assert render(view) =~ "You can close this page — setup keeps going."
+    assert has_element?(view, "[data-role=service]", "Street routes")
+    refute has_element?(view, "[data-role=service]", "valhalla")
   end
 
   test "installation details stay open during progress and remain closed when collapsed", %{
@@ -59,7 +179,7 @@ defmodule AtlasWeb.SetupLiveTest do
       "capabilities" => ["routing"],
       "regions" => ["berlin"],
       "backend" => "motis",
-      "step" => 4
+      "step" => 3
     }
 
     Onboarding.save_draft(draft)
@@ -116,7 +236,7 @@ defmodule AtlasWeb.SetupLiveTest do
       "capabilities" => ["routing"],
       "regions" => ["berlin"],
       "backend" => "motis",
-      "step" => 4
+      "step" => 3
     }
 
     Onboarding.save_draft(draft)

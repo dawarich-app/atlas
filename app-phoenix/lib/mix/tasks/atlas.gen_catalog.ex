@@ -6,32 +6,36 @@ defmodule Mix.Tasks.Atlas.GenCatalog do
       mix atlas.gen_catalog
       mix atlas.gen_catalog --out /tmp/catalog.json
 
-  By default it fetches the Geofabrik index + BBBike directory over HTTP and
-  issues one HTTP HEAD per PBF URL for real sizes (HEAD failures leave the size
-  null). When the build host cannot reach an upstream (e.g. Geofabrik blocks the
+  By default it fetches the Geofabrik index (with region outlines) + BBBike
+  directory over HTTP, issues one HTTP HEAD per PBF URL for real sizes (HEAD
+  failures leave the size null), and fetches each BBBike city's `.poly` so every
+  entry's `within` list can be computed from the extract shapes. When the build host cannot reach an upstream (e.g. Geofabrik blocks the
   egress IP), feed locally-obtained index files instead:
 
       mix atlas.gen_catalog \\
-        --geofabrik-file index-v1-nogeom.json \\
+        --geofabrik-file index-v1.json \\
         --bbbike-file bbbike-index.html \\
         --no-sizes
 
   Options:
 
     * `--out PATH`             — output file (default `priv/regions/catalog.json`)
-    * `--geofabrik-file PATH`  — read the Geofabrik index JSON from disk instead of HTTP
+    * `--geofabrik-file PATH`  — read the Geofabrik `index-v1.json` from disk instead of HTTP
+                                 (the `-nogeom` index works too, without geometric `within`)
     * `--bbbike-file PATH`     — read the BBBike directory HTML from disk instead of HTTP
     * `--no-geofabrik`         — skip Geofabrik entirely; build a cities-only catalog
                                  from BBBike alone. Use when Geofabrik is unreachable.
     * `--no-sizes`             — skip the HEAD size probes (all `pbf_bytes` null; the
                                  UI falls back to coarse tier hints). Use for fully
                                  offline / egress-blocked generation.
+    * `--no-shapes`            — skip the BBBike `.poly` fetches; cities then get no
+                                 geometric `within` entries (nothing absorbs them).
   """
   use Mix.Task
   alias Atlas.Control.CatalogGenerator
 
   @shortdoc "Regenerate priv/regions/catalog.json from Geofabrik + BBBike."
-  @geofabrik_url "https://download.geofabrik.de/index-v1-nogeom.json"
+  @geofabrik_url "https://download.geofabrik.de/index-v1.json"
   @bbbike_index "https://download.bbbike.org/osm/bbbike/"
 
   @impl Mix.Task
@@ -48,7 +52,8 @@ defmodule Mix.Tasks.Atlas.GenCatalog do
           geofabrik_file: :string,
           bbbike_file: :string,
           no_geofabrik: :boolean,
-          no_sizes: :boolean
+          no_sizes: :boolean,
+          no_shapes: :boolean
         ]
       )
 
@@ -64,7 +69,8 @@ defmodule Mix.Tasks.Atlas.GenCatalog do
     )
 
     head_fun = if opts[:no_sizes], do: fn _ -> {:error, :skipped} end, else: &head_size/1
-    entries = CatalogGenerator.build(geofabrik, cities, head_fun)
+    poly_fun = if opts[:no_shapes], do: fn _ -> {:error, :skipped} end, else: &get_poly/1
+    entries = CatalogGenerator.build(geofabrik, cities, head_fun, poly_fun)
     nulls = Enum.count(entries, &is_nil(&1["pbf_bytes"]))
 
     case CatalogGenerator.write(entries, out) do
@@ -89,6 +95,13 @@ defmodule Mix.Tasks.Atlas.GenCatalog do
     Regex.scan(~r/href="([^".\/][^"\/]*)\/"/, html)
     |> Enum.map(fn [_, name] -> name end)
     |> Enum.uniq()
+  end
+
+  defp get_poly(url) do
+    case Req.get(url, retry: false) do
+      {:ok, %{status: 200, body: body}} when is_binary(body) -> {:ok, body}
+      _ -> {:error, :poly_failed}
+    end
   end
 
   defp head_size(url) do

@@ -143,6 +143,37 @@ defmodule Atlas.Control.RegionCatalogTest do
     assert germany.label == "Germany (curated)"
   end
 
+  test "all/1 keeps within lists and follows curated renames", %{dir: dir} do
+    File.write!(
+      Path.join(dir, "berlin.env"),
+      "REGION_NAME=berlin\nPBF_URL=https://x/berlin.pbf\n"
+    )
+
+    File.write!(Path.join(dir, "germany.env"), "REGION_NAME=germany\nPBF_URL=https://x/de.pbf\n")
+
+    File.write!(
+      Path.join(dir, "catalog.json"),
+      Jason.encode!([
+        %{"name" => "gf:germany", "pbf_url" => "https://x/de.pbf", "within" => []},
+        %{
+          "name" => "bbbike:berlin",
+          "parent" => "gf:germany",
+          "pbf_url" => "https://x/berlin.pbf",
+          "within" => ["gf:germany"]
+        },
+        %{
+          "name" => "gf:mitte",
+          "pbf_url" => "https://x/mitte.pbf",
+          "within" => ["bbbike:berlin", "gf:germany"]
+        }
+      ])
+    )
+
+    by = Map.new(RegionCatalog.all(dir), &{&1.name, &1})
+    assert by["berlin"].within == ["germany"]
+    assert by["gf:mitte"].within == ["berlin", "germany"]
+  end
+
   test "size_label/1 prefers real bytes, falls back to tier hint" do
     with_bytes = %RegionCatalog{
       name: "gf:de",

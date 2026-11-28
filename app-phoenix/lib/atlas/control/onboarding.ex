@@ -7,9 +7,11 @@ defmodule Atlas.Control.Onboarding do
     Preflight,
     RegionApplier,
     RegionCatalog,
+    RegionTree,
     Safe,
     Service,
-    ServiceState
+    ServiceState,
+    TransitSources
   }
 
   alias Atlas.{Repo, Settings}
@@ -82,20 +84,52 @@ defmodule Atlas.Control.Onboarding do
     end
   end
 
-  @doc "Regions lacking catalog timetables; missing coverage is advisory, not a validation error."
-  def missing_transit_regions(draft, catalog) do
+  @doc """
+  Timetable status per selected region when transit is chosen: a connected source,
+  a catalog provider that install will connect, or nothing.
+  """
+  def timetable_plan(draft, catalog) do
     if "transit" in draft["capabilities"] do
-      selected = Enum.filter(catalog, &(&1.name in draft["regions"]))
+      sources = TransitSources.all()
+      enabled = Enum.filter(sources, & &1["enabled"])
+      known = MapSet.new(sources, & &1["id"])
+      # A provider the user already has (even turned off) is theirs to manage, not ours to offer.
+      providers = Enum.reject(TransitSources.catalog(), &MapSet.member?(known, &1["id"]))
 
-      if Atlas.Control.TransitSources.configured?() do
-        covered = Atlas.Control.TransitSources.enabled() |> Enum.flat_map(&(&1["regions"] || []))
-        Enum.reject(selected, &(&1.name in covered))
-      else
-        Enum.filter(selected, &(&1.gtfs_url in [nil, ""]))
+      for name <- draft["regions"], region = Enum.find(catalog, &(&1.name == name)) do
+        {region, timetable_for(name, enabled, providers, catalog)}
       end
     else
       []
     end
+  end
+
+  defp timetable_for(name, enabled, providers, catalog) do
+    covers? = fn source ->
+      Enum.any?(source["regions"] || [], &RegionTree.within?(&1, name, catalog))
+    end
+
+    cond do
+      source = Enum.find(enabled, covers?) -> {:configured, source}
+      provider = Enum.find(providers, covers?) -> {:catalog, provider}
+      true -> :missing
+    end
+  end
+
+  defp connect_catalog_timetables(draft) do
+    draft
+    |> timetable_plan(RegionCatalog.all())
+    |> Enum.flat_map(fn
+      {_, {:catalog, provider}} -> [provider["id"]]
+      _ -> []
+    end)
+    |> Enum.uniq()
+    |> Enum.reduce_while(:ok, fn id, :ok ->
+      case TransitSources.connect(id) do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
   end
 
   defp read(key, fallback) do
@@ -151,7 +185,10 @@ defmodule Atlas.Control.Onboarding do
          state}
 
       true ->
-        start_install(state, draft)
+        case connect_catalog_timetables(draft) do
+          :ok -> start_install(state, draft)
+          {:error, message} -> {:reply, {:error, message}, state}
+        end
     end
   end
 
@@ -171,7 +208,7 @@ defmodule Atlas.Control.Onboarding do
     if Enum.any?(names, &(&1 in ~w(valhalla overpass motis otp))) do
       case state.apply.(draft["regions"], services: names) do
         {:ok, id} ->
-          save_draft(Map.put(draft, "step", 4))
+          save_draft(Map.put(draft, "step", 3))
           dismiss()
           search_result = start_search(state)
           job = Map.put(job, "error", startup_error(search_result))
@@ -181,7 +218,7 @@ defmodule Atlas.Control.Onboarding do
           {:reply, {:error, "Could not start installation: #{inspect(reason)}"}, state}
       end
     else
-      save_draft(Map.put(draft, "step", 4))
+      save_draft(Map.put(draft, "step", 3))
       dismiss()
       {:reply, :ok, state |> persist(job) |> launch(names)}
     end

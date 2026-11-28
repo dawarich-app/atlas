@@ -24,6 +24,7 @@ defmodule Atlas.Control.RegionCatalog do
     :pbf_bytes,
     :gtfs_url,
     :gtfs_name,
+    :within,
     iso: []
   ]
 
@@ -38,6 +39,7 @@ defmodule Atlas.Control.RegionCatalog do
           pbf_bytes: non_neg_integer() | nil,
           gtfs_url: String.t() | nil,
           gtfs_name: String.t() | nil,
+          within: [String.t()] | nil,
           iso: [String.t()]
         }
 
@@ -122,14 +124,11 @@ defmodule Atlas.Control.RegionCatalog do
     end
   end
 
-  defp reparent(%__MODULE__{parent: p} = e, rename) when is_binary(p) do
-    case Map.get(rename, p) do
-      nil -> e
-      new_parent -> %{e | parent: new_parent}
-    end
+  defp reparent(%__MODULE__{} = e, rename) do
+    rename_one = &Map.get(rename, &1, &1)
+    within = if is_list(e.within), do: e.within |> Enum.map(rename_one) |> Enum.uniq()
+    %{e | parent: e.parent && rename_one.(e.parent), within: within}
   end
-
-  defp reparent(e, _rename), do: e
 
   defp primary_url(%__MODULE__{pbf_urls: [u]}), do: u
   defp primary_url(_), do: nil
@@ -155,6 +154,7 @@ defmodule Atlas.Control.RegionCatalog do
         %{
           curated
           | parent: baked.parent,
+            within: baked.within,
             kind: curated.kind || baked.kind,
             country_code: curated.country_code || baked.country_code,
             pbf_bytes: curated.pbf_bytes || baked.pbf_bytes,
@@ -237,6 +237,7 @@ defmodule Atlas.Control.RegionCatalog do
       default_view: %{lat: nil, lon: nil, zoom: nil},
       kind: e["kind"],
       parent: e["parent"],
+      within: e["within"],
       pbf_bytes: e["pbf_bytes"],
       iso: e["iso"] || []
     }
