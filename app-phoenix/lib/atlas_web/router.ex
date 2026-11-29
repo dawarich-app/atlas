@@ -6,6 +6,12 @@ defmodule AtlasWeb.Router do
     plug OpenApiSpex.Plug.PutApiSpec, module: AtlasWeb.ApiSpec
   end
 
+  # Raw upstream mirrors answer in the upstream's own format (GPX, PBF), so a
+  # client may ask for it; no JSON-only Accept check.
+  pipeline :api_raw do
+    plug OpenApiSpex.Plug.PutApiSpec, module: AtlasWeb.ApiSpec
+  end
+
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session
@@ -41,6 +47,20 @@ defmodule AtlasWeb.Router do
     get "/version", VersionController, :show
     get "/health", HealthController, :show
     get "/coverage", CoverageController, :show
+  end
+
+  scope "/api/v1", AtlasWeb.Api.V1 do
+    pipe_through :api_raw
+
+    get "/valhalla/route", ValhallaController, :route
+
+    # Mirror path = upstream path, so a MOTIS or OTP client only swaps its base URL.
+    get "/motis/api/v6/map/stops", MotisController, :stops
+    get "/motis/api/v6/map/trips", MotisController, :trips
+    get "/motis/api/v6/stoptimes", MotisController, :stoptimes
+    get "/motis/api/v6/trip", MotisController, :trip
+    get "/motis/api/v6/plan", MotisController, :plan
+    post "/otp/otp/gtfs/v1", OtpController, :graphql
   end
 
   scope "/api" do

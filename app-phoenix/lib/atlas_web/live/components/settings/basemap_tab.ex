@@ -22,8 +22,7 @@ defmodule AtlasWeb.Settings.BasemapTab do
 
     ~H"""
     <div>
-      <p class="mb-2 text-sm" role="status"><strong>Current map:</strong> {@current_source}</p>
-      <p class="mb-4 text-sm text-base-content/65">Choose a map source. Online maps need an internet connection; downloaded maps use local storage.</p>
+      <p class="mb-4 text-sm" role="status"><strong>Current map:</strong> {@current_source}</p>
       <button
         :if={@tiles_download && @tiles_download.status == :running}
         type="button"
@@ -91,7 +90,7 @@ defmodule AtlasWeb.Settings.BasemapTab do
       </button>
 
       <form phx-change="update_theme" class="mt-2 flex items-center gap-3">
-        <span class="flex-none font-mono text-[11px] uppercase tracking-[0.16em] text-base-content/55">
+        <span class="flex-none text-xs font-semibold text-base-content/60">
           Theme
         </span>
         <div class="relative flex-1">
@@ -131,11 +130,11 @@ defmodule AtlasWeb.Settings.BasemapTab do
         </div>
         <div class="min-w-0 flex-1">
           <div class="text-[15.5px] font-bold">{@preset.label}</div>
-          <div class="mt-0.5 font-mono text-[11px] text-base-content/55">{@preset.note}</div>
+          <div class="mt-0.5 text-xs text-base-content/55">{@preset.note}</div>
         </div>
         <span
           :if={@active and @download_state == nil}
-          class="flex-none font-mono text-[10px] uppercase tracking-[0.1em] text-primary"
+          class="flex-none text-xs font-semibold text-primary"
         >
           in use
         </span>
@@ -182,7 +181,7 @@ defmodule AtlasWeb.Settings.BasemapTab do
           value={(@download_state[:progress] || 0.0) * 100}
           tone="primary"
         />
-        <div class="mt-2 flex justify-between font-mono text-[11.5px] text-base-content/55">
+        <div class="mt-2 flex justify-between text-xs tabular-nums text-base-content/55">
           <span class="font-semibold text-primary">
             {Float.round((@download_state[:progress] || 0.0) * 100, 0) |> trunc()}% {Phoenix.Naming.humanize(to_string(@download_state.status))}
           </span>

@@ -1,25 +1,11 @@
 defmodule AtlasWeb.Settings.Atoms do
   @moduledoc """
-  Small presentational building blocks shared across the settings tabs — eyebrows, badges, stats, progress bars and status dots.
+  Small presentational building blocks shared across the settings tabs — badges, stats, progress bars and status dots.
   """
 
   use Phoenix.Component
 
   import AtlasWeb.IconHelpers
-
-  attr :class, :string, default: ""
-  slot :inner_block, required: true
-
-  def eyebrow(assigns) do
-    ~H"""
-    <div class={[
-      "font-mono text-[11px] uppercase tracking-[0.2em] text-primary/70",
-      @class
-    ]}>
-      {render_slot(@inner_block)}
-    </div>
-    """
-  end
 
   attr :count, :integer, required: true
   attr :avg, :integer, required: true
@@ -31,7 +17,7 @@ defmodule AtlasWeb.Settings.Atoms do
       <span class="text-sm font-bold text-primary">
         Installing {@count} service{if @count > 1, do: "s"}
       </span>
-      <span class="ml-auto font-mono text-[13px] font-semibold text-primary">{@avg}%</span>
+      <span class="ml-auto text-[13px] font-semibold tabular-nums text-primary">{@avg}%</span>
       <div class="w-full">
         <.progress_bar value={@avg * 1.0} tone="primary" />
       </div>
@@ -43,7 +29,7 @@ defmodule AtlasWeb.Settings.Atoms do
 
   def pending_badge(assigns) do
     ~H"""
-    <span class="rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.05em] text-primary">
+    <span class="rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-primary">
       pending {if @enabled, do: "on", else: "off"}
     </span>
     """
@@ -57,12 +43,12 @@ defmodule AtlasWeb.Settings.Atoms do
     ~H"""
     <div class="text-right">
       <div class={[
-        "font-mono text-[17px] font-semibold leading-none text-base-content whitespace-nowrap",
+        "text-[17px] font-semibold leading-none tabular-nums text-base-content whitespace-nowrap",
         @flash && "animate-pulse"
       ]}>
         {@value}
       </div>
-      <div class="font-mono text-[9.5px] uppercase tracking-[0.14em] text-base-content/55 mt-1">
+      <div class="mt-1 text-[11px] text-base-content/55">
         {@label}
       </div>
     </div>
@@ -126,7 +112,7 @@ defmodule AtlasWeb.Settings.Atoms do
       class="flex w-full items-center gap-3 bg-transparent px-1 py-3 text-left"
     >
       <span class="text-base-content/70">{icon(@icon, class: "w-5 h-5")}</span>
-      <span class="text-[15px] font-bold uppercase tracking-[0.03em] text-base-content">
+      <span class="text-[15px] font-bold text-base-content">
         {@name}
       </span>
       <span :if={@count != nil} class="text-sm font-medium text-base-content/55">{@count}</span>

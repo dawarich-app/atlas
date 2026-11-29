@@ -105,9 +105,15 @@ defmodule Atlas.Control.TransitSourcesTest do
     assert :ok = TransitSources.connect("vbb")
     draft = %{"capabilities" => ["transit"], "regions" => ["berlin"], "backend" => "motis"}
     catalog = [Atlas.Control.RegionCatalog.find("berlin")]
-    assert Atlas.Control.Onboarding.missing_transit_regions(draft, catalog) == []
+
+    assert [{_, {:configured, %{"id" => "vbb"}}}] =
+             Atlas.Control.TimetablePlan.for_draft(draft, catalog)
+
     assert :ok = TransitSources.toggle("vbb", "enabled")
-    assert [%{name: "berlin"}] = Atlas.Control.Onboarding.missing_transit_regions(draft, catalog)
+
+    assert [{%{name: "berlin"}, {:off, %{"id" => "vbb"}}}] =
+             Atlas.Control.TimetablePlan.for_draft(draft, catalog)
+
     assert :ok = Atlas.Control.Onboarding.validate(draft, catalog)
   end
 

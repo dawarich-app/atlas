@@ -44,7 +44,8 @@ defmodule Atlas.Control.TransitSources do
       "header_name" => String.trim(params["header_name"] || ""),
       "header_value" => String.trim(params["header_value"] || ""),
       "enabled" => true,
-      "realtime" => params["realtime_url"] not in [nil, ""]
+      "realtime" => params["realtime_url"] not in [nil, ""],
+      "regions" => List.wrap(params["regions"])
     }
 
     with :ok <- validate(source), do: save(source)
