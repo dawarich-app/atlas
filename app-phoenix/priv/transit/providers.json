@@ -3,7 +3,7 @@
     "id": "vbb",
     "name": "VBB · Berlin and Brandenburg",
     "coverage": "Berlin and Brandenburg, Germany",
-    "regions": ["berlin", "gf:europe/germany/brandenburg"],
+    "regions": ["berlin", "gf:brandenburg"],
     "country": "de",
     "url": "https://www.vbb.de/fileadmin/user_upload/VBB/Dokumente/API-Datensaetze/gtfs-mastscharf/GTFS.zip",
     "realtime_url": "https://production.gtfsrt.vbb.de/data",

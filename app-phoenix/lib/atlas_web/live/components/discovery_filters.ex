@@ -46,7 +46,7 @@ defmodule AtlasWeb.DiscoveryFilters do
         <span :if={length(@selected) > 1} class="self-center text-xs text-base-content/60">Matches any selected category</span>
       </div>
       <div :if={@suggestions != []} id="category-suggestions" class="rounded-xl border border-base-content/10 p-2">
-        <p class="px-1 pb-1 text-[11px] uppercase tracking-wide opacity-60">Categories</p>
+        <p class="px-1 pb-1 text-xs font-semibold text-base-content/60">Categories</p>
         <button :for={item <- @suggestions} type="button" phx-click="choose_category" phx-value-id={item.id}
           class="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-primary/10">
           {icon(item.icon, class: "w-4 h-4")}<span>{item.label}</span><span class="ml-auto text-xs opacity-60">Category</span>

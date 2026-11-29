@@ -6,11 +6,15 @@ defmodule Atlas.Control.CatalogGenerator do
 
   Catalog entries are plain maps with string keys, ready for `Jason.encode!/1`:
 
-      %{name, label, kind, source, parent, country_code, iso, pbf_url, pbf_bytes}
+      %{name, label, kind, source, parent, country_code, iso, pbf_url, pbf_bytes, within}
+
+  `within` lists every region whose extract contains the entry (see
+  `Atlas.Control.CatalogContainment`).
 
   `name` is a source-prefixed slug (`gf:germany`, `bbbike:berlin`) so it never
   collides with the curated `.env` presets or existing `region_selections` rows.
   """
+  alias Atlas.Control.CatalogContainment
 
   @doc "Geofabrik `index-v1-nogeom.json` (decoded) → catalog entries."
   def from_geofabrik(%{"features" => features}) do
@@ -396,12 +400,28 @@ defmodule Atlas.Control.CatalogGenerator do
   end
 
   @doc "Assemble the full catalog: geofabrik + bbbike, size-enriched, sorted."
-  def build(geofabrik_index, bbbike_cities, head_fun) do
-    (from_geofabrik(geofabrik_index) ++ from_bbbike(bbbike_cities))
-    |> reconcile_parents()
-    |> enrich_sizes(head_fun)
-    |> Enum.sort_by(& &1["name"])
+  def build(geofabrik_index, bbbike_cities, head_fun, poly_fun \\ &skip_poly/1),
+    do: elem(build_all(geofabrik_index, bbbike_cities, head_fun, poly_fun), 0)
+
+  @doc "Like `build/4`, also returning the outline shapes the entries were annotated from."
+  def build_all(geofabrik_index, bbbike_cities, head_fun, poly_fun) do
+    entries =
+      (from_geofabrik(geofabrik_index) ++ from_bbbike(bbbike_cities))
+      |> reconcile_parents()
+      |> Atlas.Control.CatalogFixups.apply()
+
+    shapes = CatalogContainment.shapes(geofabrik_index, entries, poly_fun)
+
+    entries =
+      entries
+      |> CatalogContainment.annotate(shapes)
+      |> enrich_sizes(head_fun)
+      |> Enum.sort_by(& &1["name"])
+
+    {entries, shapes}
   end
+
+  defp skip_poly(_url), do: {:error, :skipped}
 
   @doc """
   Null out any `parent` that doesn't resolve to an existing entry so the entry

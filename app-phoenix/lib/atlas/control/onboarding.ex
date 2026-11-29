@@ -9,10 +9,13 @@ defmodule Atlas.Control.Onboarding do
     RegionCatalog,
     Safe,
     Service,
-    ServiceState
+    ServiceState,
+    TimetablePlan,
+    TransitSources
   }
 
   alias Atlas.{Repo, Settings}
+  require Logger
 
   @topic "control:onboarding"
   @capabilities ~w(search places routing transit)
@@ -82,20 +85,24 @@ defmodule Atlas.Control.Onboarding do
     end
   end
 
-  @doc "Regions lacking catalog timetables; missing coverage is advisory, not a validation error."
-  def missing_transit_regions(draft, catalog) do
-    if "transit" in draft["capabilities"] do
-      selected = Enum.filter(catalog, &(&1.name in draft["regions"]))
+  defp connect_catalog_timetables(draft) do
+    draft
+    |> TimetablePlan.for_draft(RegionCatalog.all())
+    |> Enum.flat_map(fn
+      {_, {:catalog, provider}} -> [provider["id"]]
+      _ -> []
+    end)
+    |> Enum.uniq()
+    |> Enum.reduce_while(:ok, fn id, :ok ->
+      case TransitSources.connect(id) do
+        :ok ->
+          {:cont, :ok}
 
-      if Atlas.Control.TransitSources.configured?() do
-        covered = Atlas.Control.TransitSources.enabled() |> Enum.flat_map(&(&1["regions"] || []))
-        Enum.reject(selected, &(&1.name in covered))
-      else
-        Enum.filter(selected, &(&1.gtfs_url in [nil, ""]))
+        error ->
+          Logger.warning("Setup could not connect timetable #{id}: #{inspect(error)}")
+          {:halt, error}
       end
-    else
-      []
-    end
+    end)
   end
 
   defp read(key, fallback) do
@@ -138,20 +145,9 @@ defmodule Atlas.Control.Onboarding do
 
   @impl true
   def handle_call({:install, draft}, _from, state) do
-    cond do
-      state.worker != nil or (state.job && state.job["status"] in ~w(preparing starting waiting)) ->
-        {:reply, {:error, "An installation is already in progress."}, state}
-
-      validate(draft) != :ok ->
-        {:reply, validate(draft), state}
-
-      state.preflight.() == [] or not Preflight.healthy?(state.preflight.()) ->
-        {:reply,
-         {:error, "Installation checks are not ready or have failed. Check the details below."},
-         state}
-
-      true ->
-        start_install(state, draft)
+    case install_blocker(draft, state) || connect_catalog_timetables(draft) do
+      :ok -> start_install(state, draft)
+      error -> {:reply, error, state}
     end
   end
 
@@ -164,6 +160,22 @@ defmodule Atlas.Control.Onboarding do
     end
   end
 
+  defp install_blocker(draft, state) do
+    cond do
+      state.worker != nil or (state.job && state.job["status"] in ~w(preparing starting waiting)) ->
+        {:error, "An installation is already in progress."}
+
+      validate(draft) != :ok ->
+        validate(draft)
+
+      state.preflight.() == [] or not Preflight.healthy?(state.preflight.()) ->
+        {:error, "Installation checks are not ready or have failed. Check the details below."}
+
+      true ->
+        nil
+    end
+  end
+
   defp start_install(state, draft) do
     job = %{"draft" => draft, "status" => "preparing", "error" => nil, "id" => nil}
     names = services(draft)
@@ -171,7 +183,7 @@ defmodule Atlas.Control.Onboarding do
     if Enum.any?(names, &(&1 in ~w(valhalla overpass motis otp))) do
       case state.apply.(draft["regions"], services: names) do
         {:ok, id} ->
-          save_draft(Map.put(draft, "step", 4))
+          save_draft(Map.put(draft, "step", 3))
           dismiss()
           search_result = start_search(state)
           job = Map.put(job, "error", startup_error(search_result))
@@ -181,7 +193,7 @@ defmodule Atlas.Control.Onboarding do
           {:reply, {:error, "Could not start installation: #{inspect(reason)}"}, state}
       end
     else
-      save_draft(Map.put(draft, "step", 4))
+      save_draft(Map.put(draft, "step", 3))
       dismiss()
       {:reply, :ok, state |> persist(job) |> launch(names)}
     end
