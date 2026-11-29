@@ -8,9 +8,22 @@ test("PMTiles archives become MapLibre styles with a protocol vector source", ()
     assert.equal(style.version, 8)
     assert.equal(style.sources.protomaps.type, "vector")
     assert.equal(style.sources.protomaps.url, url.startsWith("pmtiles://") ? url : `pmtiles://${url}`)
-    assert.equal(style.sprite, "https://protomaps.github.io/basemaps-assets/sprites/v4/dark")
+    assert.ok(style.sprite.endsWith("/basemap/sprites/v4/dark"))
     assert.ok(style.layers.length > 20)
     assert.ok(style.layers.some(layer => layer["source-layer"]))
+  }
+})
+
+test("every Protomaps flavor gets real colors, labels and assets from the Atlas origin", () => {
+  const origin = "http://atlas.local:8484"
+  for (const theme of ["light", "dark", "grayscale", "white", "black", "forest-patina", "atlas-dark"]) {
+    const style = buildBasemapStyle("/tiles/planet.pmtiles", theme, origin)
+    const background = style.layers.find(layer => layer.type === "background")
+    assert.match(background.paint["background-color"], /^#[0-9a-f]{6}$/i, theme)
+    assert.ok(style.layers.some(layer => layer.type === "symbol"), `${theme} has no label layers`)
+    assert.equal(style.glyphs, `${origin}/basemap/fonts/{fontstack}/{range}.pbf`)
+    assert.ok(style.sprite.startsWith(`${origin}/basemap/sprites/v4/`), style.sprite)
+    assert.doesNotMatch(JSON.stringify(style), /protomaps\.github\.io/)
   }
 })
 
@@ -18,8 +31,7 @@ test("hosted styles and the empty fallback retain their previous behavior", () =
   const hosted = "https://tiles.example.com/style.json"
   assert.equal(buildBasemapStyle(hosted), hosted)
   assert.deepEqual(buildBasemapStyle(""), OSM_RASTER_FALLBACK)
-  assert.equal(buildBasemapStyle("/tiles/planet.pmtiles", "forest-patina").sprite,
-    "https://protomaps.github.io/basemaps-assets/sprites/v4/light")
+  assert.ok(buildBasemapStyle("/tiles/planet.pmtiles", "forest-patina").sprite.endsWith("/basemap/sprites/v4/light"))
 })
 
 test("PMTiles protocol is registered once per MapLibre instance", () => {

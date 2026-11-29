@@ -11,3 +11,6 @@ node_modules/
 erl_crash.dump
 .elixir_ls/
 .fmt/
+
+# Fetched inside the image by scripts/fetch-basemap-assets.sh
+priv/basemap/

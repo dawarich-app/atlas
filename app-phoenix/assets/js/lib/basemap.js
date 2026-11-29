@@ -1,8 +1,9 @@
 import { Protocol } from "pmtiles"
-import { layers } from "protomaps-themes-base"
+import { layers, namedTheme } from "protomaps-themes-base"
 
-const GLYPHS = "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf"
-const SPRITES = "https://protomaps.github.io/basemaps-assets/sprites/v4"
+// Fonts and sprites ship with Atlas (priv/basemap, served at /basemap) so a
+// downloaded map keeps working without internet. MapLibre needs absolute URLs.
+const ASSETS = "/basemap"
 const ATTRIBUTION = '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org">OpenStreetMap</a>'
 const FLAVORS = new Set(["light", "dark", "grayscale", "white", "black"])
 
@@ -29,16 +30,15 @@ export function registerPmtiles(maplibregl) {
   }
 }
 
-export function buildBasemapStyle(url, theme = "light") {
+export function buildBasemapStyle(url, theme = "light", origin = globalThis.location?.origin ?? "") {
   if (!url) return OSM_RASTER_FALLBACK
   if (!isPmtilesUrl(url)) return url
 
   const flavor = protomapsFlavor(theme)
-  const spriteFlavor = flavor === "dark" || flavor === "black" ? "dark" : "light"
   return {
     version: 8,
-    glyphs: GLYPHS,
-    sprite: `${SPRITES}/${spriteFlavor}`,
+    glyphs: `${origin}${ASSETS}/fonts/{fontstack}/{range}.pbf`,
+    sprite: `${origin}${ASSETS}/sprites/v4/${flavor}`,
     sources: {
       protomaps: {
         type: "vector",
@@ -46,7 +46,7 @@ export function buildBasemapStyle(url, theme = "light") {
         attribution: ATTRIBUTION
       }
     },
-    layers: layers("protomaps", flavor)
+    layers: layers("protomaps", namedTheme(flavor), { lang: "en" })
   }
 }
 

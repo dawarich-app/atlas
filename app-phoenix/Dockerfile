@@ -26,12 +26,14 @@ COPY priv priv
 COPY lib lib
 COPY rel rel
 COPY assets assets
+COPY scripts/fetch-basemap-assets.sh scripts/
 RUN cd assets && npm ci --omit=dev
 RUN mix compile
 
 # Build CSS/JS bundles (Tailwind v4 + DaisyUI + esbuild + MapLibre) and
 # digest static assets. esbuild_elixir/tailwind_elixir download their
-# own native binaries on first install. Node installs the PMTiles style packages.
+# own native binaries on first install. Node installs the PMTiles style packages;
+# assets.setup also fetches the Protomaps fonts and sprites into priv/basemap.
 RUN mix assets.setup && mix assets.deploy
 
 COPY config/runtime.exs config/

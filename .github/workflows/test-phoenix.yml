@@ -29,6 +29,11 @@ jobs:
             app-phoenix/_build
           key: ${{ runner.os }}-mix-${{ hashFiles('app-phoenix/mix.lock') }}
           restore-keys: ${{ runner.os }}-mix-
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # PMTiles style builder (assets/js/lib/basemap.js) has node:test tests.
+      - run: npm --prefix assets ci && npm --prefix assets test
       - run: mix deps.get
       - run: mix compile --warnings-as-errors
       - run: mix credo --strict
