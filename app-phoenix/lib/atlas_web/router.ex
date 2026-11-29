@@ -34,10 +34,6 @@ defmodule AtlasWeb.Router do
     get "/route", RouteController, :show
     post "/map-match", MapMatchController, :create
     get "/transit", TransitController, :show
-    get "/transport/stops", TransportController, :stops
-    get "/transport/lines", TransportController, :lines
-    get "/transport/departures", TransportController, :departures
-    get "/transport/trip", TransportController, :trip
     get "/whats-here", WhatsHereController, :index
     get "/pois", PoisController, :index
     get "/pois/categories", PoisController, :categories
@@ -57,6 +53,14 @@ defmodule AtlasWeb.Router do
     pipe_through :api_raw
 
     get "/valhalla/route", ValhallaController, :route
+
+    # Mirror path = upstream path, so a MOTIS or OTP client only swaps its base URL.
+    get "/motis/api/v6/map/stops", MotisController, :stops
+    get "/motis/api/v6/map/trips", MotisController, :trips
+    get "/motis/api/v6/stoptimes", MotisController, :stoptimes
+    get "/motis/api/v6/trip", MotisController, :trip
+    get "/motis/api/v6/plan", MotisController, :plan
+    post "/otp/otp/gtfs/v1", OtpController, :graphql
   end
 
   scope "/api" do

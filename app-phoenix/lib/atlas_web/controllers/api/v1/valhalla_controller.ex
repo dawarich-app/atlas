@@ -1,7 +1,7 @@
 defmodule AtlasWeb.Api.V1.ValhallaController do
   use AtlasWeb.Api.V1.BaseController
 
-  alias Atlas.Maps.Upstream.ValhallaPassthrough
+  alias Atlas.Maps.Upstream.Passthrough
   alias AtlasWeb.Schemas
 
   import OpenApiSpex.Operation, only: [parameter: 5, response: 3]
@@ -43,20 +43,10 @@ defmodule AtlasWeb.Api.V1.ValhallaController do
     }
   )
 
+  # Only /route is mirrored. Matrix, isochrone and trace requests cost far more
+  # than a route and need their own limits before they are opened.
   def route(conn, _params) do
-    case ValhallaPassthrough.forward(:route, conn.query_string) do
-      # Valhalla's own content type: GPX, PBF and plain-text errors are not JSON.
-      {:ok, %{status: status, body: body, content_type: content_type}} ->
-        conn
-        |> put_resp_header("content-type", content_type || "application/json; charset=utf-8")
-        |> send_resp(status, body)
-
-      # Fixed messages: the exception text can name Valhalla's internal host.
-      {:error, %Req.TransportError{reason: :timeout}} ->
-        error(conn, :gateway_timeout, "UPSTREAM_TIMEOUT", "Valhalla did not answer in time.")
-
-      {:error, _exception} ->
-        error(conn, :service_unavailable, "UPSTREAM_UNAVAILABLE", "Valhalla is unreachable.")
-    end
+    result = Passthrough.get({"VALHALLA", "http://localhost:8004"}, "/route", conn.query_string)
+    send_upstream(conn, result, "Valhalla")
   end
 end
