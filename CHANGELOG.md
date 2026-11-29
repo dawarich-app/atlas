@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- MOTIS and OTP mirrors: `/api/v1/motis/api/v6/{map/stops,map/trips,stoptimes,trip,plan}` and `POST /api/v1/otp/otp/gtfs/v1` pass requests to the transit engine and return its answer unchanged (status, body, content type, the engine's own errors), the way `/api/v1/photon/*` and `/api/v1/valhalla/route` do. A mirror path is the engine path behind a prefix, so an existing MOTIS or OTP client only changes its base URL. The other engine's mirror answers 501; map requests over a city-sized area are refused with 422, and departure boards are never cached.
 - `GET /api/v1/valhalla/route` passes a Valhalla `/route` request through unchanged and returns Valhalla's status and body untouched, the way `/api/v1/photon/*` does for Photon. Every Valhalla route option is available, including alternates, via points and costing options, and Valhalla's own errors and content type (GPX, PBF) reach the caller. A Valhalla that cannot be reached is a 503 and one that does not answer in time a 504. Raw JSON in the query (`?json={…}`, as in Valhalla's docs) works, and a non-JSON `Accept` header (for a GPX or PBF `format`) is no longer refused. Only `/route` is mirrored.
 
 ### Changed
@@ -20,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `mix atlas.gen_catalog` reads the Geofabrik index with outlines and each BBBike city's `.poly`, and stores a `within` list and a `bbox` per catalog entry. `--no-shapes` skips the `.poly` fetches.
 
 ### Fixed
+- Service restarts reject empty Compose projects instead of silently reporting success without loading refreshed timetables. Transport documentation explains matching GTFS feeds, daily refresh, and `HOST_PROJECT_DIR` configuration.
 - US states now sit inside the United States in the region catalog (Geofabrik lists them under North America), and their names read "California" instead of "us/california". Geofabrik's `<br />` markup no longer shows in region names.
 - The VBB timetable now matches the Brandenburg region.
 

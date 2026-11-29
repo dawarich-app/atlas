@@ -20,6 +20,8 @@ defmodule AtlasWeb.Api.V1.BaseController do
           meta: 2,
           error: 4,
           error: 5,
+          send_upstream: 3,
+          require_transit_backend: 2,
           missing_param: 2,
           validation_error: 2,
           validation_error: 3
@@ -134,6 +136,38 @@ defmodule AtlasWeb.Api.V1.BaseController do
     conn
     |> put_status(status)
     |> json(%{error: build_error(code, message, details)})
+  end
+
+  @doc """
+  Send a raw upstream answer (`Atlas.Maps.Upstream.Passthrough`) as it came:
+  status, body and the upstream's own content type (GPX, PBF and plain-text
+  errors are not JSON). Errors use fixed messages, because the exception text
+  can name the upstream's internal host.
+  """
+  def send_upstream(conn, {:ok, %{status: status, body: body, content_type: type}}, _name) do
+    conn
+    |> put_resp_header("content-type", type || "application/json; charset=utf-8")
+    |> send_resp(status, body)
+  end
+
+  def send_upstream(conn, {:error, %Req.TransportError{reason: :timeout}}, name),
+    do: error(conn, :gateway_timeout, "UPSTREAM_TIMEOUT", "#{name} did not answer in time.")
+
+  def send_upstream(conn, {:error, _exception}, name),
+    do: error(conn, :service_unavailable, "UPSTREAM_UNAVAILABLE", "#{name} is unreachable.")
+
+  @doc "Function plug: halt with 501 unless `backend` is the active transit engine."
+  def require_transit_backend(conn, backend) do
+    if Atlas.Settings.transit_backend() == backend,
+      do: conn,
+      else:
+        conn
+        |> error(
+          :not_implemented,
+          "TRANSPORT_UNSUPPORTED",
+          "This endpoint requires the #{backend} transit backend"
+        )
+        |> halt()
   end
 
   @doc """
