@@ -65,7 +65,7 @@ defmodule Atlas.Control.TilesDownloader do
   def topic, do: @topic
 
   @doc "Browser-reachable URL for a downloaded pack (served by Caddy)."
-  def public_url(dest), do: "/tiles/" <> URI.encode(Path.basename(dest))
+  def public_url(dest), do: "/tiles/" <> URI.encode(Path.basename(dest), &URI.char_unreserved?/1)
 
   @doc "PMTiles archives already present in the Caddy-served tiles directory."
   def local_archives(dir \\ "/work/data/tiles") do
@@ -77,7 +77,7 @@ defmodule Atlas.Control.TilesDownloader do
               File.regular?(Path.join(dir, &1)))
         )
         |> Enum.sort()
-        |> Enum.map(&%{name: &1, url: "/tiles/" <> URI.encode(&1)})
+        |> Enum.map(&%{name: &1, url: public_url(&1)})
 
       {:error, _} ->
         []
@@ -192,6 +192,17 @@ defmodule Atlas.Control.TilesDownloader do
     end
   end
 
+  # The download finished while Cancel was already queued: honour the cancel.
+  # A completed pack stays on disk and in the local archive list.
+  def handle_info(
+        {:dl_done, job_id, _url, dest, _result},
+        %{current: %{job_id: job_id, status: :cancelling} = current} = state
+      ) do
+    Process.demonitor(state.task_ref, [:flush])
+    File.rm(dest <> ".partial")
+    {:noreply, finish_cancelled(state, current)}
+  end
+
   def handle_info(
         {:dl_done, job_id, url, dest, result},
         %{current: %{job_id: job_id}} = state
@@ -223,22 +234,25 @@ defmodule Atlas.Control.TilesDownloader do
       ) do
     File.rm(current.dest <> ".partial")
 
-    last =
-      if current.status == :cancelling do
-        broadcast({:cancelled, current.job_id})
-        Logger.info("tiles download cancelled: #{current.url}")
-        %{status: :cancelled, job_id: current.job_id, url: current.url}
-      else
-        message = format_reason(reason)
-        broadcast({:error, current.job_id, message})
-        Logger.warning("tiles download failed: #{current.url} — #{message}")
-        %{status: :error, job_id: current.job_id, url: current.url, reason: message}
-      end
-
-    {:noreply, %{state | current: nil, task_pid: nil, task_ref: nil, last_result: last}}
+    if current.status == :cancelling do
+      {:noreply, finish_cancelled(state, current)}
+    else
+      message = format_reason(reason)
+      broadcast({:error, current.job_id, message})
+      Logger.warning("tiles download failed: #{current.url} — #{message}")
+      last = %{status: :error, job_id: current.job_id, url: current.url, reason: message}
+      {:noreply, %{state | current: nil, task_pid: nil, task_ref: nil, last_result: last}}
+    end
   end
 
   def handle_info(_other, state), do: {:noreply, state}
+
+  defp finish_cancelled(state, current) do
+    broadcast({:cancelled, current.job_id})
+    Logger.info("tiles download cancelled: #{current.url}")
+    last = %{status: :cancelled, job_id: current.job_id, url: current.url}
+    %{state | current: nil, task_pid: nil, task_ref: nil, last_result: last}
+  end
 
   defp broadcast(msg), do: Phoenix.PubSub.broadcast(Atlas.PubSub, @topic, msg)
 

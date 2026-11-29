@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { buildBasemapStyle, registerPmtiles, OSM_RASTER_FALLBACK } from "./basemap.js"
+import { basemapStyleKey, buildBasemapStyle, registerPmtiles, OSM_RASTER_FALLBACK } from "./basemap.js"
 
 test("PMTiles archives become MapLibre styles with a protocol vector source", () => {
   for (const url of ["/tiles/20261030.pmtiles", "https://example.com/planet.pmtiles?token=abc", "pmtiles:///tiles/planet.pmtiles"]) {
@@ -42,4 +42,13 @@ test("PMTiles protocol is registered once per MapLibre instance", () => {
   assert.equal(calls.length, 1)
   assert.equal(calls[0][0], "pmtiles")
   assert.equal(typeof calls[0][1], "function")
+})
+
+test("a theme change only alters the style of PMTiles basemaps", () => {
+  const hosted = "https://tiles.example.com/style.json"
+  assert.equal(basemapStyleKey(hosted, "light"), basemapStyleKey(hosted, "atlas-dark"))
+  assert.equal(basemapStyleKey("", "light"), basemapStyleKey(null, "atlas-dark"))
+  assert.equal(basemapStyleKey("/tiles/a.pmtiles", "light"), basemapStyleKey("/tiles/a.pmtiles", "forest-patina"))
+  assert.notEqual(basemapStyleKey("/tiles/a.pmtiles", "light"), basemapStyleKey("/tiles/a.pmtiles", "atlas-dark"))
+  assert.notEqual(basemapStyleKey("/tiles/a.pmtiles", "light"), basemapStyleKey("/tiles/b.pmtiles", "light"))
 })

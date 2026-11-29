@@ -22,8 +22,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `mix atlas.gen_catalog` reads the Geofabrik index with outlines and each BBBike city's `.poly`, and stores a `within` list and a `bbox` per catalog entry. `--no-shapes` skips the `.poly` fetches.
 
 ### Fixed
-- Downloaded and custom PMTiles basemaps render. Atlas 0.6.2 passed the archive URL to MapLibre as a style URL; Atlas now registers the PMTiles protocol and builds a Protomaps style on the interactive and static maps, and a basemap or theme change applies at once.
-- PMTiles basemaps work without internet: their fonts and icons ship with Atlas (served at `/basemap`) instead of loading from `protomaps.github.io`.
+- Downloaded and custom PMTiles basemaps (Protomaps v4 schema) render. Atlas 0.6.2 passed the archive URL to MapLibre as a style URL; Atlas now registers the PMTiles protocol and builds a Protomaps style on the interactive and static maps, and a basemap or theme change applies at once.
+- PMTiles basemaps work without internet: their fonts and icons ship with Atlas (served at `/basemap`) instead of loading from `protomaps.github.io`. This adds about 32 MB to the image.
 - **Use server default** in the Basemap tab, and an empty `tiles_url` sent to `/admin/tiles.json`, clear the saved map URL, so `TILES_URL` takes effect again.
 - Service restarts reject empty Compose projects instead of silently reporting success without loading refreshed timetables. Transport documentation explains matching GTFS feeds, daily refresh, and `HOST_PROJECT_DIR` configuration.
 - US states now sit inside the United States in the region catalog (Geofabrik lists them under North America), and their names read "California" instead of "us/california". Geofabrik's `<br />` markup no longer shows in region names.

@@ -50,6 +50,12 @@ export function buildBasemapStyle(url, theme = "light", origin = globalThis.loca
   }
 }
 
+// Identifies the style buildBasemapStyle returns: the theme only changes PMTiles styles.
+export function basemapStyleKey(url, theme) {
+  if (!url) return "osm-raster"
+  return isPmtilesUrl(url) ? `${url}|${protomapsFlavor(theme)}` : url
+}
+
 function isPmtilesUrl(url) {
   return url.startsWith("pmtiles://") || /\.pmtiles(?:[?#].*)?$/i.test(url)
 }

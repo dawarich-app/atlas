@@ -2,7 +2,7 @@ import maplibregl from "../../vendor/maplibre-gl"
 import SearchClusters from "./search_clusters"
 import RouteEndpoints from "./route_endpoints"
 import RouteLabels from "./route_labels"
-import { buildBasemapStyle, registerPmtiles } from "../lib/basemap"
+import { basemapStyleKey, buildBasemapStyle, registerPmtiles } from "../lib/basemap"
 
 export default {
   mounted() {
@@ -14,6 +14,7 @@ export default {
     const initialZoom = parseFloat(this.el.dataset.zoom || "5")
 
     const style = buildBasemapStyle(tilesUrl, theme)
+    this._styleKey = basemapStyleKey(tilesUrl, theme)
 
     this.map = new maplibregl.Map({
       container: this.el,
@@ -138,13 +139,17 @@ export default {
     this.handleEvent("map:set_style", ({ url, theme }) => {
       this._tilesUrl = url || null
       this._theme = theme || this._theme || this.el.dataset.theme || "light"
-      const nextStyle = buildBasemapStyle(url, this._theme)
+      const nextKey = basemapStyleKey(url, this._theme)
+      if (nextKey === this._styleKey) return
+      this._styleKey = nextKey
 
       // The cluster source restores itself from its current dataset on style.load.
+      // A diffed setStyle drops the route and cluster layers without firing
+      // style.load, so always load the new style in full.
       this.map.once("style.load", () => {
         if (this.routeGeoJSON) this._renderRoute()
       })
-      this.map.setStyle(nextStyle)
+      this.map.setStyle(buildBasemapStyle(url, this._theme), { diff: false })
     })
   },
 
