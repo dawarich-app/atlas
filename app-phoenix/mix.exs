@@ -88,7 +88,11 @@ defmodule Atlas.MixProject do
       setup: ["deps.get", "ecto.setup", "assets.setup", "assets.build"],
       "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
-      "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
+      "assets.setup": [
+        "tailwind.install --if-missing",
+        "esbuild.install --if-missing",
+        "cmd sh scripts/fetch-basemap-assets.sh"
+      ],
       "assets.build": ["tailwind atlas", "esbuild atlas"],
       "assets.deploy": [
         "tailwind atlas --minify",

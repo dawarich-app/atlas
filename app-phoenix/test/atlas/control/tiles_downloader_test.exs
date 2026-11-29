@@ -91,6 +91,105 @@ defmodule Atlas.Control.TilesDownloaderTest do
              "/tiles/basemap.pmtiles"
   end
 
+  test "cancel stops a running task, removes only its partial file, and permits another download" do
+    test_pid = self()
+    dir = Path.join(System.tmp_dir!(), "atlas-cancel-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+    finished = Path.join(dir, "finished.pmtiles")
+    File.write!(finished, "complete")
+
+    downloader = fn _url, dest, _progress ->
+      File.write!(dest <> ".partial", "incomplete")
+      send(test_pid, :download_started)
+
+      receive do
+        :continue -> {:ok, dest}
+      end
+    end
+
+    start_downloader(
+      dest_dir: dir,
+      downloader: downloader,
+      on_success: fn _url, _dest -> send(test_pid, :activated) end
+    )
+
+    Phoenix.PubSub.subscribe(Atlas.PubSub, TilesDownloader.topic())
+
+    assert {:ok, job_id, dest} =
+             TilesDownloader.download("https://example.com/unfinished.pmtiles")
+
+    assert_receive :download_started
+    assert {:ok, ^job_id} = TilesDownloader.cancel()
+    assert_receive {:cancelled, ^job_id}
+    refute File.exists?(dest <> ".partial")
+    refute File.exists?(dest)
+    assert File.read!(finished) == "complete"
+    refute_receive :activated
+    assert %{status: :cancelled, job_id: ^job_id} = TilesDownloader.status()
+    assert {:error, :idle} = TilesDownloader.cancel()
+  end
+
+  test "a download that finishes after Cancel is reported cancelled and not activated" do
+    test_pid = self()
+
+    downloader = fn _url, dest, _progress ->
+      send(test_pid, {:download_started, self()})
+
+      receive do
+        :continue -> {:ok, dest}
+      end
+    end
+
+    start_downloader(
+      downloader: downloader,
+      on_success: fn _url, _dest -> send(test_pid, :activated) end
+    )
+
+    Phoenix.PubSub.subscribe(Atlas.PubSub, TilesDownloader.topic())
+    server = Process.whereis(TilesDownloader)
+
+    assert {:ok, job_id, _dest} = TilesDownloader.download("https://example.com/late.pmtiles")
+    assert_receive {:download_started, task_pid}
+    task_ref = Process.monitor(task_pid)
+
+    # Queue the cancel ahead of the download's result.
+    :sys.suspend(server)
+    cancel = Task.async(fn -> TilesDownloader.cancel() end)
+    wait_until(fn -> Process.info(server, :message_queue_len) == {:message_queue_len, 1} end)
+    send(task_pid, :continue)
+    assert_receive {:DOWN, ^task_ref, :process, _, :normal}
+    :sys.resume(server)
+
+    assert {:ok, ^job_id} = Task.await(cancel)
+    assert_receive {:cancelled, ^job_id}
+    refute_receive :activated
+    assert %{status: :cancelled, job_id: ^job_id} = TilesDownloader.status()
+  end
+
+  test "public_url and local_archives escape reserved characters in file names" do
+    dir = Path.join(System.tmp_dir!(), "atlas-names-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+    File.write!(Path.join(dir, "berlin #2 ü.pmtiles"), "complete")
+
+    url = "/tiles/berlin%20%232%20%C3%BC.pmtiles"
+    assert TilesDownloader.public_url(Path.join(dir, "berlin #2 ü.pmtiles")) == url
+    assert TilesDownloader.local_archives(dir) == [%{name: "berlin #2 ü.pmtiles", url: url}]
+  end
+
+  test "local_archives lists completed PMTiles files, not partial downloads" do
+    dir = Path.join(System.tmp_dir!(), "atlas-local-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+    File.write!(Path.join(dir, "20261030.pmtiles"), "complete")
+    File.write!(Path.join(dir, "20261029.pmtiles.partial"), "incomplete")
+
+    assert TilesDownloader.local_archives(dir) == [
+             %{name: "20261030.pmtiles", url: "/tiles/20261030.pmtiles"}
+           ]
+  end
+
   test "lifecycle is visible in the app log (docker logs)" do
     import ExUnit.CaptureLog
 
@@ -125,5 +224,19 @@ defmodule Atlas.Control.TilesDownloaderTest do
 
     assert log =~ "tiles download failed"
     assert log =~ "503"
+  end
+
+  defp wait_until(fun, attempts \\ 100) do
+    cond do
+      fun.() ->
+        :ok
+
+      attempts == 0 ->
+        flunk("condition not met")
+
+      true ->
+        Process.sleep(10)
+        wait_until(fun, attempts - 1)
+    end
   end
 end
