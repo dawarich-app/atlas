@@ -58,3 +58,24 @@ for a rail platform board ask for `radius=1&exactRadius=true` and keep the
 Departure boards (`stoptimes`) carry MOTIS's scheduled and predicted times, realtime flags, cancellations, and scheduled/current platforms, and are sent with `Cache-Control: no-store`. Live predictions require matching static GTFS and GTFS-Realtime feeds.
 
 Keep connected timetables current using the transport sources refresh action and optional daily automatic refresh. If MOTIS logs many `trip_resolve_error` events, refresh static GTFS before troubleshooting live predictions. Set `HOST_PROJECT_DIR` in the project `.env` to the absolute **Atlas backend checkout** path, then recreate the app service after changing it. An incorrect path can select an empty Compose project; restart commands now report missing containers as errors. A timetable download only takes effect after the transit engine restarts and finishes importing.
+
+## Mobile transport API
+
+Atlas exposes a bounded map and timetable API for clients using MOTIS with
+imported timetable feeds. Responses use the Atlas `{data, meta}` envelope.
+The MOTIS and OTP engine mirrors still serve their upstream contracts.
+
+| GET path | Query | Contents of `data` |
+| --- | --- | --- |
+| `/api/v1/transport/stops` | `bbox=west,south,east,north` | Up to 1,000 MOTIS platform stops |
+| `/api/v1/transport/lines` | `bbox`, optional `zoom` (11–18, default 14) | Up to 600 distinct service shapes for the next hour, encoded as polyline5 |
+| `/api/v1/transport/departures` | `stop_id` | `place` and up to 20 departures at the exact platform, with scheduled and realtime fields when supplied by MOTIS |
+| `/api/v1/transport/trip` | `trip_id` | MOTIS trip details and legs with intermediate stops |
+
+A bounding box must be ordered and cover at most 0.04 square degrees, with
+neither side longer than 0.5 degrees. A capped response sets
+`meta.truncated`. When MOTIS refuses a dense trip query, `lines` returns an
+empty array with `meta.truncated` and `meta.zoom_in` set. Stop and trip IDs
+are opaque and must be URL encoded. Departure responses use
+`Cache-Control: no-store`. `meta.timestamp` is the response timestamp.
+Installations using OTP return HTTP 501 for these four endpoints.

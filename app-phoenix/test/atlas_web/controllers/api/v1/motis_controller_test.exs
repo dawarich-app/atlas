@@ -56,15 +56,12 @@ defmodule AtlasWeb.Api.V1.MotisControllerTest do
     assert get_resp_header(conn, "cache-control") == ["no-store"]
   end
 
-  test "only the listed MOTIS paths are mirrored, and the old transport routes are gone", %{
+  test "only the listed MOTIS paths are mirrored", %{
     conn: conn,
     bypass: bypass
   } do
     Bypass.stub(bypass, "GET", "/api/v6/one-to-all", fn _c -> flunk("not mirrored") end)
     assert conn |> get("/api/v1/motis/api/v6/one-to-all?one=a") |> Map.get(:status) == 404
-
-    assert conn |> get("/api/v1/transport/stops?bbox=13.4,52.5,13.42,52.51") |> Map.get(:status) ==
-             404
 
     Bypass.pass(bypass)
   end

@@ -4,6 +4,11 @@ All notable changes to Dawarich Atlas are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- MOTIS-backed mobile transport APIs for map stops, service shapes, uncached platform departures, and trip details under `/api/v1/transport/`.
+
 ## [0.7.0] - 2026-11-30
 
 ### Added
