@@ -4,6 +4,15 @@ All notable changes to Dawarich Atlas are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `GET /api/v1/photon/structured` passes a Photon structured search (`street`, `housenumber`, `postcode`, `city`, `district`, `county`, `state`, `countrycode`) through unchanged, like the other `/api/v1/photon/*` paths.
+- The Photon passthrough forwards the `Accept-Language` header, which Photon uses to pick the result language when `lang` is not set.
+
+### Removed
+- `GET /api/v1/photon/lookup`. Photon has no `/lookup` endpoint, so this path only ever returned Photon's 404.
+
 ## [0.7.0] - 2026-11-30
 
 ### Added
