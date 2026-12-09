@@ -45,7 +45,7 @@ defmodule AtlasWeb.Router do
 
     get "/photon/api", PhotonController, :search
     get "/photon/reverse", PhotonController, :reverse
-    get "/photon/lookup", PhotonController, :lookup
+    get "/photon/structured", PhotonController, :structured
     get "/photon/status", PhotonController, :status
 
     get "/version", VersionController, :show

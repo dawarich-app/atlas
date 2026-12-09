@@ -46,13 +46,40 @@ defmodule AtlasWeb.Api.V1.PhotonControllerTest do
     assert resp["type"] == "FeatureCollection"
   end
 
-  test "GET /api/v1/photon/lookup forwards to Photon /lookup", %{conn: conn, bypass: bypass} do
-    Bypass.expect_once(bypass, "GET", "/lookup", fn c ->
-      assert c.query_string == "osm_id=1&osm_type=N"
-      Plug.Conn.resp(c, 200, ~s({"features":[]}))
+  test "GET /api/v1/photon/structured forwards the query string verbatim to Photon /structured",
+       %{conn: conn, bypass: bypass} do
+    Bypass.expect_once(bypass, "GET", "/structured", fn c ->
+      assert c.query_string ==
+               "city=Puerto%20Ayora&state=Gal%C3%A1pagos&layer=city&layer=locality"
+
+      Plug.Conn.resp(c, 200, ~s({"type":"FeatureCollection","features":[]}))
     end)
 
-    assert conn |> get("/api/v1/photon/lookup?osm_id=1&osm_type=N") |> json_response(200)
+    resp =
+      conn
+      |> get(
+        "/api/v1/photon/structured?city=Puerto%20Ayora&state=Gal%C3%A1pagos&layer=city&layer=locality"
+      )
+      |> json_response(200)
+
+    assert resp["type"] == "FeatureCollection"
+  end
+
+  test "Accept-Language is forwarded so Photon can pick the result language",
+       %{conn: conn, bypass: bypass} do
+    Bypass.expect_once(bypass, "GET", "/api", fn c ->
+      assert Plug.Conn.get_req_header(c, "accept-language") == ["de-DE,de;q=0.9"]
+      Plug.Conn.resp(c, 200, ~s({"type":"FeatureCollection","features":[]}))
+    end)
+
+    conn
+    |> put_req_header("accept-language", "de-DE,de;q=0.9")
+    |> get("/api/v1/photon/api?q=berlin")
+    |> json_response(200)
+  end
+
+  test "GET /api/v1/photon/lookup is not routed (Photon has no /lookup endpoint)", %{conn: conn} do
+    assert conn |> get("/api/v1/photon/lookup?osm_ids=R1") |> response(404)
   end
 
   test "GET /api/v1/photon/status forwards to Photon /status", %{conn: conn, bypass: bypass} do

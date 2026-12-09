@@ -8,7 +8,7 @@ defmodule AtlasWeb.Api.V1.PhotonController do
   @raw_schema %OpenApiSpex.Schema{
     type: :object,
     description:
-      "Photon response, passed through unmodified (GeoJSON FeatureCollection for api/reverse/lookup)"
+      "Photon response, passed through unmodified (GeoJSON FeatureCollection for api/structured/reverse)"
   }
 
   operation(:search,
@@ -25,12 +25,12 @@ defmodule AtlasWeb.Api.V1.PhotonController do
 
   def reverse(conn, _params), do: passthrough(conn, :reverse)
 
-  operation(:lookup,
-    summary: "Raw Photon lookup-by-osm-id passthrough (Photon /lookup)",
+  operation(:structured,
+    summary: "Raw Photon structured-search passthrough (Photon /structured)",
     responses: %{200 => response("Photon GeoJSON", "application/json", @raw_schema)}
   )
 
-  def lookup(conn, _params), do: passthrough(conn, :lookup)
+  def structured(conn, _params), do: passthrough(conn, :structured)
 
   operation(:status,
     summary: "Raw Photon status passthrough (Photon /status)",
@@ -40,7 +40,9 @@ defmodule AtlasWeb.Api.V1.PhotonController do
   def status(conn, _params), do: passthrough(conn, :status)
 
   defp passthrough(conn, action) do
-    case PhotonPassthrough.forward(action, conn.query_string) do
+    headers = for value <- get_req_header(conn, "accept-language"), do: {"accept-language", value}
+
+    case PhotonPassthrough.forward(action, conn.query_string, headers) do
       {:ok, %{status: status, body: body}} ->
         conn
         |> put_resp_content_type("application/json")
