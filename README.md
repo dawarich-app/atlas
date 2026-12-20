@@ -72,6 +72,34 @@ City scale boots in minutes; country takes hours of background ingest; planet ta
 
 **[Full walkthrough →](https://atlas.dawarich.app/docs/quickstart)**
 
+## Optional Nominatim API
+
+Set `NOMINATIM_URL` to the root URL of your own Nominatim instance, reachable
+from the Atlas app container (for example `http://nominatim:8080`). Recreate
+the app after changing its environment. Atlas does not install Nominatim,
+import OSM data or manage replication. Photon continues to serve the map UI
+and the existing geocoding endpoints.
+
+Clients can use `/api/v1/nominatim` as their Nominatim base URL. For a dataset
+covering Berlin, try these GET requests against Atlas.
+
+| Path | Example query |
+| --- | --- |
+| `/api/v1/nominatim/search` | `?q=Berlin&format=jsonv2&addressdetails=1` |
+| `/api/v1/nominatim/reverse` | `?lat=52.52&lon=13.405&zoom=10&format=geojson` |
+| `/api/v1/nominatim/lookup` | `?osm_ids=R62422&format=json&polygon_geojson=1` |
+| `/api/v1/nominatim/status` | `?format=json` |
+
+Atlas forwards native query parameters and `Accept-Language`, and returns the
+upstream status, content type and body. Debug output and JSONP are disabled.
+Keep credentials out of query strings. The mirror does not forward client
+cookies or authorization headers and does not follow redirects.
+
+Without a valid HTTP(S) URL the routes return 501 and health and coverage
+omit Nominatim. A connection failure returns 503 and a timeout returns 504.
+See [Nominatim deployment and verification](DEPLOY-DOKPLOY.md#optional-nominatim)
+for health checks, region labels and timeouts.
+
 ## Documentation
 
 Every operational topic has a dedicated page on the website. The README is intentionally thin — anything that's not in the table below lives there.

@@ -24,23 +24,36 @@ defmodule Atlas.Control.ServiceCoverage do
       |> capability(Map.get(statuses, "routing", "down"), read_opts)
       |> use_declared_regions(valhalla_regions(opts), "VALHALLA_COVERAGE_REGIONS")
 
-    %{
-      capabilities: %{
-        geocoding:
-          "photon"
-          |> capability(Map.get(statuses, "geocoding", "down"), read_opts)
-          |> use_declared_regions(photon_regions(opts), "PHOTON_COVERAGE_REGIONS"),
-        routing: routing,
-        map_matching: Map.put(routing, :inherits, "routing"),
-        pois: capability("overpass", Map.get(statuses, "pois", "down"), read_opts),
-        transit:
-          transit_capability(
-            transit_service,
-            Map.get(statuses, "transit", "down"),
-            read_opts
-          )
-      }
+    capabilities = %{
+      geocoding:
+        "photon"
+        |> capability(Map.get(statuses, "geocoding", "down"), read_opts)
+        |> use_declared_regions(photon_regions(opts), "PHOTON_COVERAGE_REGIONS"),
+      routing: routing,
+      map_matching: Map.put(routing, :inherits, "routing"),
+      pois: capability("overpass", Map.get(statuses, "pois", "down"), read_opts),
+      transit:
+        transit_capability(
+          transit_service,
+          Map.get(statuses, "transit", "down"),
+          read_opts
+        )
     }
+
+    case Map.fetch(statuses, "nominatim") do
+      :error ->
+        %{capabilities: capabilities}
+
+      {:ok, status} ->
+        regions = normalize_regions(System.get_env("NOMINATIM_COVERAGE_REGIONS"))
+
+        nominatim =
+          "nominatim"
+          |> capability(status, read_opts)
+          |> use_declared_regions(regions, "NOMINATIM_COVERAGE_REGIONS")
+
+        %{capabilities: Map.put(capabilities, :nominatim, nominatim)}
+    end
   end
 
   @doc "Inspect local data for one known service. Run outside the LiveView process."
@@ -156,6 +169,9 @@ defmodule Atlas.Control.ServiceCoverage do
         "Libpostal uses a language model shared across regions. It does not install a separate map dataset for each region."
     }
   end
+
+  defp inspect_service("nominatim", _dir, _catalog, _probe),
+    do: unknown("Nominatim status does not report geographic coverage.")
 
   defp inspect_service("photon", dir, catalog, _probe) do
     log = read_tail(Path.join(dir, "photon/logs/photon.log"))

@@ -22,7 +22,8 @@ defmodule AtlasWeb.Api.V1.CoverageController do
     differ from the walking-network regions. An external Valhalla whose files
     are not mounted into Atlas can declare its regions with
     `VALHALLA_COVERAGE_REGIONS`. External Photon can be declared with
-    `PHOTON_COVERAGE_REGIONS`; its status API does not report geographic scope.
+    `PHOTON_COVERAGE_REGIONS`. When configured, Nominatim has its own optional
+    `nominatim` entry with labels from `NOMINATIM_COVERAGE_REGIONS`.
     """,
     responses: %{
       200 => response("Capability coverage", "application/json", Schemas.CoverageResponse)

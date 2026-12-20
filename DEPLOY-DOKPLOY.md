@@ -72,6 +72,31 @@ shows a "Docker socket unreachable" banner and the service toggles are inert.**
 Expected here — you manage services in Dokploy. (A clean "external services"
 mode that hides this can be added behind an env flag — ask if you want it.)
 
+## Optional Nominatim
+
+Use an Atlas image that includes the Nominatim mirror. Set `NOMINATIM_URL`
+to a trusted, separately managed service on a network reachable by the app.
+A path prefix is allowed. Omit credentials, query strings and fragments.
+Use your own service and keep its database and replication under its operator's
+control. Enabling this exposes the four [read endpoints](README.md#optional-nominatim-api)
+to clients of the Atlas API. Apply access controls and rate limits at your gateway.
+
+Set `NOMINATIM_COVERAGE_REGIONS` to comma-separated labels only after checking
+the imported data. Leave it empty for unknown coverage. `NOMINATIM_OPEN_TIMEOUT`
+and `NOMINATIM_TIMEOUT` set the connect and response timeouts in milliseconds
+(defaults 2000 and 15000). Redeploy the app and check the following URLs.
+
+1. `/api/v1/nominatim/status?format=json` should return HTTP 200 with numeric
+   `status` equal to 0. Check `data_updated` for the age of the import.
+2. `/api/v1/health` should show `data.capabilities.nominatim` as `up`.
+   The probe has its own 1 s connect and 2 s response timeouts. A failed
+   probe affects overall health. The `geocoding` field still describes Photon.
+3. Check `data.capabilities.nominatim` in `/api/v1/coverage` and run a search
+   inside the imported region. Declared regions are independent of readiness.
+
+To disable the mirror, clear `NOMINATIM_URL` and recreate the app. This leaves
+the external database and other Atlas services untouched.
+
 ## Later: add routing / POIs / transit
 
 These build from OSM data, so there's an extra data step:

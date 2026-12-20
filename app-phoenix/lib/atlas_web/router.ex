@@ -52,6 +52,11 @@ defmodule AtlasWeb.Router do
   scope "/api/v1", AtlasWeb.Api.V1 do
     pipe_through :api_raw
 
+    get "/nominatim/search", NominatimController, :search
+    get "/nominatim/reverse", NominatimController, :reverse
+    get "/nominatim/lookup", NominatimController, :lookup
+    get "/nominatim/status", NominatimController, :status
+
     get "/valhalla/route", ValhallaController, :route
 
     # Mirror path = upstream path, so a MOTIS or OTP client only swaps its base URL.

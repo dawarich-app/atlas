@@ -110,6 +110,7 @@ defmodule AtlasWeb.Schemas do
           required: [:geocoding, :routing, :map_matching, :pois, :transit],
           properties: %{
             geocoding: CoverageCapability,
+            nominatim: CoverageCapability,
             routing: CoverageCapability,
             map_matching: CoverageCapability,
             pois: CoverageCapability,

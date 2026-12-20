@@ -28,6 +28,16 @@ defmodule AtlasWeb.ApiSpecTest do
              "$ref"
            ]) == "#/components/schemas/CoverageResponse"
 
+    for action <- ~w(search reverse lookup status) do
+      operation = spec["paths"]["/api/v1/nominatim/#{action}"]["get"]
+      assert operation["responses"]["200"]
+      assert operation["responses"]["501"]
+    end
+
+    caps = spec["components"]["schemas"]["CoverageData"]["properties"]["capabilities"]
+    assert caps["properties"]["nominatim"]["$ref"] == "#/components/schemas/CoverageCapability"
+    refute "nominatim" in caps["required"]
+
     coverage = spec["components"]["schemas"]["CoverageCapability"]
 
     assert coverage["required"] ==
@@ -46,6 +56,23 @@ defmodule AtlasWeb.ApiSpecTest do
              "timestamp",
              "format"
            ]) == "date-time"
+  end
+
+  test "Nominatim documents native XML, GeoJSON and JSON variants", %{conn: conn} do
+    spec = conn |> get(~p"/api/v1/openapi.json") |> json_response(200)
+
+    for action <- ~w(search reverse lookup) do
+      formats = spec["paths"]["/api/v1/nominatim/#{action}"]["get"]["responses"]["200"]["content"]
+      assert formats["text/xml"]["schema"]["type"] == "string"
+      assert formats["application/geo+json"]["schema"]["type"] == "object"
+      json = formats["application/json"]["schema"]
+
+      if action == "reverse" do
+        assert json["type"] == "object"
+      else
+        assert Enum.map(json["oneOf"], & &1["type"]) == ["array", "object"]
+      end
+    end
   end
 
   test "Place schema documents the canonical geocoding fields" do

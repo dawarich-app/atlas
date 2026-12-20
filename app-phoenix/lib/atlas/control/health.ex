@@ -1,8 +1,7 @@
 defmodule Atlas.Control.Health do
   @moduledoc """
   Per-capability health for the maps API. Container state supplies the default
-  statuses; a configured Photon upstream is probed directly so externally
-  managed Photon does not appear down when its Atlas control record is stale.
+  statuses. Configured Photon and Nominatim services are probed directly.
   """
   alias Atlas.Control.Service
   alias Atlas.Repo
@@ -24,6 +23,12 @@ defmodule Atlas.Control.Health do
         {cap, normalize(Map.get(statuses, service))}
       end)
 
+    caps =
+      case Map.fetch(statuses, "nominatim") do
+        {:ok, status} -> Map.put(caps, "nominatim", normalize(status))
+        :error -> caps
+      end
+
     %{status: overall(Map.values(caps)), capabilities: caps}
   end
 
@@ -33,7 +38,9 @@ defmodule Atlas.Control.Health do
       Service
       |> Repo.all()
       |> Map.new(fn s -> {s.name, s.status} end)
+      |> Map.delete("nominatim")
       |> with_live_photon_status(opts)
+      |> with_nominatim_status()
 
     summarize(
       statuses,
@@ -55,17 +62,31 @@ defmodule Atlas.Control.Health do
     end
   end
 
-  defp photon_available?(url) do
+  defp with_nominatim_status(statuses) do
+    case Atlas.Settings.nominatim_url() do
+      nil ->
+        statuses
+
+      url ->
+        ready = status_matches?(url, "/status?format=json", 0, redirect: false)
+        Map.put(statuses, "nominatim", if(ready, do: :ready, else: :stopped))
+    end
+  end
+
+  defp photon_available?(url), do: status_matches?(url, "/status", "Ok", redirect: true)
+
+  defp status_matches?(url, path, expected, opts) do
     req =
       Req.new(
         base_url: url,
         connect_options: [timeout: 1_000, protocols: [:http1]],
         receive_timeout: 2_000,
+        redirect: opts[:redirect],
         retry: false
       )
 
-    case Req.get(req, url: "/status") do
-      {:ok, %Req.Response{status: 200, body: %{"status" => "Ok"}}} -> true
+    case Req.get(req, url: path) do
+      {:ok, %Req.Response{status: 200, body: %{"status" => ^expected}}} -> true
       _ -> false
     end
   rescue
