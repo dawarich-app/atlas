@@ -63,7 +63,7 @@ defmodule Atlas.Control.Health do
   end
 
   defp with_nominatim_status(statuses) do
-    case Atlas.Settings.nominatim_url() do
+    case Atlas.Control.Nominatim.url() do
       nil ->
         statuses
 

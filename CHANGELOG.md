@@ -4,6 +4,11 @@ All notable changes to Dawarich Atlas are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Install Nominatim from Settings in the full Compose stack. Select one or more shared regions, follow the import in service logs and keep the local database across restarts. Retry failed imports in Settings. Services enabled later prepare their regional inputs before starting. External servers configured with `NOMINATIM_URL` take precedence.
+
 ## [0.8.0] - 2026-12-20
 
 ### Added

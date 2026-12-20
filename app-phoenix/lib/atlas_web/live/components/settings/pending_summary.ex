@@ -5,8 +5,9 @@ defmodule AtlasWeb.Settings.PendingSummary do
 
   use Phoenix.Component
 
-  alias Atlas.Control.ApplyProjection
+  alias Atlas.Control.{ApplyProjection, RegionCatalog}
 
+  attr :nominatim_import, :boolean, default: false
   attr :enable, :list, required: true
   attr :disable, :list, required: true
   attr :region_names, :list, required: true
@@ -31,6 +32,7 @@ defmodule AtlasWeb.Settings.PendingSummary do
         :previous_labels,
         Enum.map_join(assigns.previous_region_names, ", ", &region_label(&1, assigns.by_name))
       )
+      |> assign(:extract_size, extract_size(region_structs))
       |> assign(:projection, build_projection(region_structs, assigns.pending_services))
 
     ~H"""
@@ -70,11 +72,23 @@ defmodule AtlasWeb.Settings.PendingSummary do
       <p :if={@region_changed and @region_labels == []} class="mb-2 text-sm text-base-content/70">
         Clears the selection. Existing datasets are kept.
       </p>
-      <div :if={@region_labels != [] and @projection.total_disk_gb > 0} class="mt-1.5 border-t border-primary/15 pt-1.5 text-xs font-semibold tabular-nums text-primary">
+      <p :if={@nominatim_import} id="nominatim-import-warning" class="mt-2 text-sm">
+        Nominatim will import {Enum.join(@region_labels, ", ")}<span :if={@extract_size}> (≈ {@extract_size} of source data)</span>.
+        Changed data replaces the local database. Rebuilding can take hours and requires extra disk space and RAM.
+        Nominatim is unavailable during the rebuild.
+      </p>
+      <div :if={not @nominatim_import and @region_labels != [] and @projection.total_disk_gb > 0} class="mt-1.5 border-t border-primary/15 pt-1.5 text-xs font-semibold tabular-nums text-primary">
         ≈ {@projection.total_disk_gb} GB · ~{@projection.first_boot_hours} h first boot
       </div>
     </div>
     """
+  end
+
+  defp extract_size(regions) do
+    sizes = Enum.map(regions, &Map.get(&1, :pbf_bytes))
+
+    if sizes != [] and Enum.all?(sizes, &is_integer/1),
+      do: RegionCatalog.format_bytes(Enum.sum(sizes))
   end
 
   defp build_projection(region_structs, pending_services) do

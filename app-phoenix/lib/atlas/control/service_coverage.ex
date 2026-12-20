@@ -45,7 +45,10 @@ defmodule Atlas.Control.ServiceCoverage do
         %{capabilities: capabilities}
 
       {:ok, status} ->
-        regions = normalize_regions(System.get_env("NOMINATIM_COVERAGE_REGIONS"))
+        regions =
+          if Atlas.Control.Nominatim.managed?(),
+            do: [],
+            else: normalize_regions(System.get_env("NOMINATIM_COVERAGE_REGIONS"))
 
         nominatim =
           "nominatim"
@@ -170,8 +173,19 @@ defmodule Atlas.Control.ServiceCoverage do
     }
   end
 
-  defp inspect_service("nominatim", _dir, _catalog, _probe),
-    do: unknown("Nominatim status does not report geographic coverage.")
+  defp inspect_service("nominatim", dir, catalog, probe) do
+    if Atlas.Control.Nominatim.managed?() do
+      path = Path.join(dir, "osm/nominatim.osm.pbf")
+
+      %{
+        entries: road_entries(path, "OSM import source", catalog, probe),
+        note:
+          "These regions are staged for Nominatim. Check the import logs and status before using the new data."
+      }
+    else
+      unknown("Nominatim status does not report geographic coverage.")
+    end
+  end
 
   defp inspect_service("photon", dir, catalog, _probe) do
     log = read_tail(Path.join(dir, "photon/logs/photon.log"))
@@ -383,7 +397,7 @@ defmodule Atlas.Control.ServiceCoverage do
     regions = Enum.map(entries, &%{label: &1.label, source: Enum.join(&1.pbf_urls, ", ")})
 
     paths =
-      ["osm/current.osm.pbf"] ++
+      osm_inputs(services) ++
         if(is_nil(services) or "valhalla" in services, do: ["valhalla/region.osm.pbf"], else: []) ++
         if(is_nil(services) or Enum.any?(~w(otp motis), &(&1 in services)),
           do: ["otp/region.osm.pbf"],
@@ -405,6 +419,14 @@ defmodule Atlas.Control.ServiceCoverage do
     )
   end
 
+  defp osm_inputs(["nominatim"]), do: ["osm/nominatim.osm.pbf"]
+
+  defp osm_inputs(services) do
+    if services && "nominatim" in services,
+      do: ["osm/current.osm.pbf", "osm/nominatim.osm.pbf"],
+      else: ["osm/current.osm.pbf"]
+  end
+
   defp read_manifest(path) do
     with {:ok, data} <- File.read(path <> ".regions.json"),
          {:ok, %{"input" => input, "regions" => regions}} <- Jason.decode(data),
@@ -420,8 +442,16 @@ defmodule Atlas.Control.ServiceCoverage do
 
   defp fingerprint(path) do
     case File.stat(path, time: :posix) do
-      {:ok, stat} -> %{"size" => stat.size, "mtime" => stat.mtime, "ctime" => stat.ctime}
-      _ -> nil
+      {:ok, stat} ->
+        identity =
+          if Path.basename(path) == "nominatim.osm.pbf",
+            do: %{"inode" => stat.inode},
+            else: %{"ctime" => stat.ctime}
+
+        Map.merge(identity, %{"size" => stat.size, "mtime" => stat.mtime})
+
+      _ ->
+        nil
     end
   end
 

@@ -218,7 +218,11 @@ defmodule AtlasWeb.Admin.ApplyLive do
     <div class="card bg-base-200 mb-3 max-w-2xl">
       <div class="card-body">
         <h3 class="font-semibold">Projection</h3>
-        <p class="text-sm">
+        <p :if={@projection.nominatim_import} id="admin-nominatim-warning" class="text-sm">
+          Changed data replaces the local Nominatim database. Nominatim is unavailable during the rebuild.
+          Disk space and import time depend on the selected regions.
+        </p>
+        <p :if={!@projection.nominatim_import} class="text-sm">
           About <strong>{@projection.total_disk_gb} GB</strong>
           on disk, first-boot ETA <strong>{@projection.first_boot_hours} h</strong>.
         </p>
@@ -230,8 +234,8 @@ defmodule AtlasWeb.Admin.ApplyLive do
           <tbody>
             <tr :for={line <- @projection.lines}>
               <td class="font-mono">{line.name}</td>
-              <td class="text-right tabular-nums">{line.disk_gb}</td>
-              <td class="text-right tabular-nums">{line.hours}</td>
+              <td class="text-right tabular-nums">{line.disk_gb || "Unknown"}</td>
+              <td class="text-right tabular-nums">{line.hours || "Unknown"}</td>
             </tr>
           </tbody>
         </table>
@@ -275,7 +279,7 @@ defmodule AtlasWeb.Admin.ApplyLive do
     <div class="alert alert-success max-w-2xl mb-3">
       <div>
         <div class="font-semibold">Apply complete</div>
-        <%= if @projection do %>
+        <%= if @projection && !@projection.nominatim_import do %>
           <div class="text-xs">
             Downloaded ~{@projection.total_disk_gb} GB · first-boot ETA ~{@projection.first_boot_hours} h.
           </div>

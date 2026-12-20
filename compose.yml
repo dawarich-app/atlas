@@ -43,6 +43,7 @@ services:
       DOCKER_GID: ${DOCKER_GID:-999}
       DATABASE_URL: ${DATABASE_URL:-}
       PHOTON_URL: http://photon:2322
+      ATLAS_MANAGE_NOMINATIM: "true"
       NOMINATIM_URL: ${NOMINATIM_URL:-}
       NOMINATIM_COVERAGE_REGIONS: ${NOMINATIM_COVERAGE_REGIONS:-}
       NOMINATIM_OPEN_TIMEOUT: ${NOMINATIM_OPEN_TIMEOUT:-2000}
@@ -98,6 +99,29 @@ services:
     group_add:
       - "${DOCKER_GID:-999}"
     restart: unless-stopped
+
+  nominatim:
+    image: mediagis/nominatim:5.3.3@sha256:168c30e20fbba0c2e8199fca7a8aa2640e8cc1a62f8b05b1958897796fdb38f1
+    profiles: [nominatim]
+    entrypoint: ["/bin/bash", "/scripts/start.sh"]
+    environment:
+      PBF_PATH: /osm/nominatim.osm.pbf
+      THREADS: ${NOMINATIM_THREADS:-2}
+      GUNICORN_WORKERS: "2"
+      POSTGRES_SHARED_BUFFERS: 512MB
+      POSTGRES_MAINTENANCE_WORK_MEM: 1GB
+      POSTGRES_AUTOVACUUM_WORK_MEM: 256MB
+    shm_size: 1gb
+    stop_grace_period: 2m
+    volumes:
+      - ./scripts/nominatim/start.sh:/scripts/start.sh:ro
+      - ./data/osm:/osm:ro
+      - type: volume
+        source: nominatim-db
+        target: /var/lib/postgresql/16
+        volume:
+          nocopy: true
+    restart: "on-failure:3"
 
   photon:
     image: rtuszik/photon-docker:2.2.0
@@ -228,3 +252,6 @@ services:
       - ./data/otp:/input:ro
       - ./data/motis:/data
     restart: unless-stopped
+
+volumes:
+  nominatim-db:

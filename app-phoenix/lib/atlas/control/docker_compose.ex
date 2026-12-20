@@ -35,6 +35,11 @@ defmodule Atlas.Control.DockerCompose do
 
   @doc "Run `docker compose up -d <name>`."
   @spec start(String.t()) :: result
+  # A new container reruns the import check and attaches a fresh log stream.
+  # The named PostgreSQL volume survives the recreation.
+  def start("nominatim"),
+    do: call(["up", "-d", "--force-recreate", "nominatim"], :timer.minutes(10))
+
   def start(name), do: call(["up", "-d", name], :timer.minutes(10))
 
   @doc "Run `docker compose stop <name>`."

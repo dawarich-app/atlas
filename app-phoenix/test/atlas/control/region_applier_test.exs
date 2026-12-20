@@ -88,6 +88,25 @@ defmodule Atlas.Control.RegionApplierTest do
     {:ok, tmp: tmp}
   end
 
+  test "a shared multi-region import stays pinned when other services change", %{tmp: tmp} do
+    start_applier(tmp)
+
+    assert {:ok, _} =
+             RegionApplier.start(["berlin", "bayern"], services: ["nominatim", "valhalla"])
+
+    assert_receive {:apply_done, _}, 2000
+    assert_received {:restart, ["nominatim", "valhalla"]}
+    refute_received {:convert, _, _}
+    staged = Path.join(tmp, "osm/nominatim.osm.pbf")
+    assert File.read!(staged) == "merged"
+    assert File.read!(Path.join(tmp, "valhalla/region.osm.pbf")) == "merged"
+    assert {:ok, _} = RegionApplier.start(["berlin"], services: ["valhalla"])
+    assert_receive {:apply_done, _}, 2000
+    assert_received {:restart, ["valhalla"]}
+    assert File.read!(staged) == "merged"
+    assert File.read!(Path.join(tmp, "osm/current.osm.pbf")) =~ "berlin-latest"
+  end
+
   test "transport-only refresh stages matching feeds and restarts only the chosen engine", %{
     tmp: tmp
   } do

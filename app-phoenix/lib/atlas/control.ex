@@ -21,6 +21,7 @@ defmodule Atlas.Control do
     exports: [
       TransitSources,
       Onboarding,
+      Nominatim,
       Service,
       ServiceCoverage,
       RegionSelection,

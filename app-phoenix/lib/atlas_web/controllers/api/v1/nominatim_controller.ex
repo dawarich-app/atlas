@@ -1,9 +1,9 @@
 defmodule AtlasWeb.Api.V1.NominatimController do
-  @moduledoc "Read-only mirror of a separately managed Nominatim instance."
+  @moduledoc "Read-only mirror of the configured Nominatim instance."
   use AtlasWeb.Api.V1.BaseController
 
+  alias Atlas.Control.Nominatim
   alias Atlas.Maps.Upstream.Passthrough
-  alias Atlas.Settings
   alias AtlasWeb.Schemas
   alias OpenApiSpex.{MediaType, Response, Schema}
 
@@ -102,7 +102,7 @@ defmodule AtlasWeb.Api.V1.NominatimController do
   def status(conn, _params), do: forward(conn, "/status")
 
   defp forward(conn, path) do
-    url = Settings.nominatim_url()
+    url = Nominatim.url()
 
     cond do
       is_nil(url) ->

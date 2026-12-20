@@ -26,6 +26,9 @@ defmodule AtlasWeb.AdminErrorComponents do
   Human-readable text for control-plane error terms. Templates must never
   render raw `inspect/1` output to operators.
   """
+  def format_error(:nominatim_unavailable),
+    do: "Local Nominatim is unavailable. Check your Compose configuration."
+
   def format_error(:busy), do: "An apply is already running — wait for it to finish."
   def format_error(:unavailable), do: "The control plane is not running on this build."
 
