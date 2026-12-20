@@ -58,6 +58,23 @@ defmodule AtlasWeb.ApiSpecTest do
            ]) == "date-time"
   end
 
+  test "Nominatim documents native XML, GeoJSON and JSON variants", %{conn: conn} do
+    spec = conn |> get(~p"/api/v1/openapi.json") |> json_response(200)
+
+    for action <- ~w(search reverse lookup) do
+      formats = spec["paths"]["/api/v1/nominatim/#{action}"]["get"]["responses"]["200"]["content"]
+      assert formats["text/xml"]["schema"]["type"] == "string"
+      assert formats["application/geo+json"]["schema"]["type"] == "object"
+      json = formats["application/json"]["schema"]
+
+      if action == "reverse" do
+        assert json["type"] == "object"
+      else
+        assert Enum.map(json["oneOf"], & &1["type"]) == ["array", "object"]
+      end
+    end
+  end
+
   test "Place schema documents the canonical geocoding fields" do
     schema = AtlasWeb.Schemas.Place.schema()
     props = schema.properties

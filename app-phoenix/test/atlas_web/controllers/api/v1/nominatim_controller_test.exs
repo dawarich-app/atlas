@@ -111,24 +111,47 @@ defmodule AtlasWeb.Api.V1.NominatimControllerTest do
     assert %{"available" => false, "status" => "down"} = coverage(conn)
   end
 
-  test "a slow upstream returns a bounded timeout", %{conn: conn, bypass: bypass} do
+  test "a server accepting TCP without replying returns a bounded timeout", %{conn: conn} do
+    {:ok, listener} = :gen_tcp.listen(0, ip: {127, 0, 0, 1}, active: false)
+    {:ok, port} = :inet.port(listener)
+    System.put_env("NOMINATIM_URL", "http://127.0.0.1:#{port}")
     System.put_env("NOMINATIM_TIMEOUT", "100")
-    parent = self()
 
-    Bypass.expect_once(bypass, "GET", "/search", fn c ->
-      send(parent, {:waiting, self()})
+    try do
+      result = get(conn, "/api/v1/nominatim/search?q=Berlin")
+      assert json_response(result, 504)["error"]["code"] == "UPSTREAM_TIMEOUT"
+    after
+      :gen_tcp.close(listener)
+    end
+  end
 
-      receive do
-        :finish -> resp(c, 200, "[]")
-      after
-        2_000 -> resp(c, 500, "")
-      end
-    end)
+  test "malformed URLs and credentials never enable the mirror", %{conn: conn} do
+    for url <- [
+          "bad",
+          "file:///tmp",
+          "https://user@host",
+          "http://host/?x=1",
+          "http://host/#frag"
+        ] do
+      System.put_env("NOMINATIM_URL", url)
+      assert get(conn, "/api/v1/nominatim/status").status == 501
+    end
+  end
 
-    result = get(conn, "/api/v1/nominatim/search?q=Berlin")
-    assert_receive {:waiting, pid}
-    send(pid, :finish)
-    assert json_response(result, 504)["error"]["code"] == "UPSTREAM_TIMEOUT"
+  test "an unreachable instance degrades health and retains declared regions", %{
+    conn: conn,
+    bypass: bypass
+  } do
+    for service <- ["photon", "valhalla", "overpass", Atlas.Settings.transit_backend()] do
+      Atlas.Repo.insert!(%Atlas.Control.Service{name: service, profile: "x", status: :ready})
+    end
+
+    System.put_env("NOMINATIM_COVERAGE_REGIONS", "Germany")
+    Bypass.down(bypass)
+    health = json_response(get(conn, "/api/v1/health"), 200)["data"]
+    assert health["status"] == "degraded"
+    assert health["capabilities"]["geocoding"] == "up"
+    assert %{"available" => false, "regions" => ["Germany"]} = coverage(conn)
   end
 
   test "a nested service URL works and redirects stay on the upstream", %{

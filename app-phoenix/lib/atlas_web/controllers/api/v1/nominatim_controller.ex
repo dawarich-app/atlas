@@ -5,7 +5,7 @@ defmodule AtlasWeb.Api.V1.NominatimController do
   alias Atlas.Maps.Upstream.Passthrough
   alias Atlas.Settings
   alias AtlasWeb.Schemas
-  alias OpenApiSpex.Schema
+  alias OpenApiSpex.{MediaType, Response, Schema}
 
   import OpenApiSpex.Operation, only: [parameter: 5, response: 3]
 
@@ -18,14 +18,19 @@ defmodule AtlasWeb.Api.V1.NominatimController do
     503 => response("Nominatim unreachable", "application/json", Schemas.Error),
     504 => response("Nominatim timeout", "application/json", Schemas.Error)
   }
-  @results Map.put(
-             @errors,
-             200,
-             response("Nominatim JSON results", "application/json", %Schema{
-               type: :array,
-               items: %Schema{type: :object}
-             })
-           )
+  @object %Schema{type: :object}
+  @formats %{
+    "text/xml" => %MediaType{schema: %Schema{type: :string}},
+    "application/geo+json" => %MediaType{schema: @object}
+  }
+  @collection %Schema{
+    description: "An array for json/jsonv2 or a FeatureCollection for geojson/geocodejson",
+    oneOf: [%Schema{type: :array, items: @object}, @object]
+  }
+  @results Map.put(@errors, 200, %Response{
+             description: "Nominatim results",
+             content: Map.put(@formats, "application/json", %MediaType{schema: @collection})
+           })
   @format parameter(
             :format,
             :query,
@@ -60,11 +65,10 @@ defmodule AtlasWeb.Api.V1.NominatimController do
       @format
     ],
     responses:
-      Map.put(
-        @errors,
-        200,
-        response("Nominatim result", "application/json", %Schema{type: :object})
-      )
+      Map.put(@errors, 200, %Response{
+        description: "Nominatim result",
+        content: Map.put(@formats, "application/json", %MediaType{schema: @object})
+      })
   )
 
   operation(:lookup,
@@ -83,11 +87,11 @@ defmodule AtlasWeb.Api.V1.NominatimController do
     summary: "Read Nominatim database status and last update",
     parameters: [parameter(:format, :query, :string, "text (default) or json", required: false)],
     responses:
-      Map.put(@errors, 200, %OpenApiSpex.Response{
+      Map.put(@errors, 200, %Response{
         description: "Nominatim status",
         content: %{
-          "text/plain" => %OpenApiSpex.MediaType{schema: %Schema{type: :string}},
-          "application/json" => %OpenApiSpex.MediaType{schema: %Schema{type: :object}}
+          "text/plain" => %MediaType{schema: %Schema{type: :string}},
+          "application/json" => %MediaType{schema: %Schema{type: :object}}
         }
       })
   )
