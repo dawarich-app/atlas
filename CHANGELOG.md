@@ -4,6 +4,11 @@ All notable changes to Dawarich Atlas are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Optional Nominatim search, reverse, lookup and status endpoints under `/api/v1/nominatim`. Set `NOMINATIM_URL` to enable the mirror and its separate health and coverage entries.
+
 ## [0.7.1] - 2026-12-08
 
 ### Added

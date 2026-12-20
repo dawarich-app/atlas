@@ -22,6 +22,20 @@ defmodule Atlas.Settings do
     |> Repo.insert(on_conflict: {:replace, [:value, :updated_at]}, conflict_target: :key)
   end
 
+  @doc "An external Nominatim instance is optional and has no public fallback."
+  def nominatim_url do
+    url = System.get_env("NOMINATIM_URL", "") |> String.trim() |> String.trim_trailing("/")
+
+    case URI.new(url) do
+      {:ok, %URI{scheme: scheme, host: host, query: nil, fragment: nil, userinfo: nil}}
+      when scheme in ["http", "https"] and is_binary(host) and host != "" ->
+        url
+
+      _ ->
+        nil
+    end
+  end
+
   def transit_backend do
     case get("transit_backend", System.get_env("TRANSIT_BACKEND") || "motis") do
       "motis" -> "motis"

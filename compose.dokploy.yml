@@ -116,6 +116,10 @@ services:
       # photon-net network this is http://photon:2322 (bypasses the API-key
       # proxy). A keyless public endpoint would be https://photon.example.com.
       PHOTON_URL: ${PHOTON_URL:-http://photon:2322}
+      NOMINATIM_URL: ${NOMINATIM_URL:-}
+      NOMINATIM_COVERAGE_REGIONS: ${NOMINATIM_COVERAGE_REGIONS:-}
+      NOMINATIM_OPEN_TIMEOUT: ${NOMINATIM_OPEN_TIMEOUT:-2000}
+      NOMINATIM_TIMEOUT: ${NOMINATIM_TIMEOUT:-15000}
       PHOTON_COVERAGE_REGIONS: ${PHOTON_COVERAGE_REGIONS:-}
       # Internal names — resolve once you uncomment the services at the bottom.
       VALHALLA_URL: http://valhalla:8002

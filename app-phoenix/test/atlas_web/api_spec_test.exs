@@ -28,6 +28,16 @@ defmodule AtlasWeb.ApiSpecTest do
              "$ref"
            ]) == "#/components/schemas/CoverageResponse"
 
+    for action <- ~w(search reverse lookup status) do
+      operation = spec["paths"]["/api/v1/nominatim/#{action}"]["get"]
+      assert operation["responses"]["200"]
+      assert operation["responses"]["501"]
+    end
+
+    caps = spec["components"]["schemas"]["CoverageData"]["properties"]["capabilities"]
+    assert caps["properties"]["nominatim"]["$ref"] == "#/components/schemas/CoverageCapability"
+    refute "nominatim" in caps["required"]
+
     coverage = spec["components"]["schemas"]["CoverageCapability"]
 
     assert coverage["required"] ==

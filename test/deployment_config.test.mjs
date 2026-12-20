@@ -31,6 +31,16 @@ test('Photon coverage metadata reaches the app in standard and Dokploy Compose',
   }
 });
 
+test('Nominatim remains opt-in in each Phoenix deployment', () => {
+  for (const file of ['compose.yml', 'compose.dev.yml', 'compose.dokploy.yml', 'compose.compare.yml']) {
+    const compose = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    assert.match(compose, /NOMINATIM_URL:\s+\$\{NOMINATIM_URL:-\}/);
+    assert.match(compose, /NOMINATIM_COVERAGE_REGIONS:\s+\$\{NOMINATIM_COVERAGE_REGIONS:-\}/);
+    assert.match(compose, /NOMINATIM_OPEN_TIMEOUT:\s+\$\{NOMINATIM_OPEN_TIMEOUT:-2000\}/);
+    assert.match(compose, /NOMINATIM_TIMEOUT:\s+\$\{NOMINATIM_TIMEOUT:-15000\}/);
+  }
+});
+
 test('Overpass diff updates are opt-in by default', () => {
   const compose = readFileSync(new URL('../compose.yml', import.meta.url), 'utf8');
 
