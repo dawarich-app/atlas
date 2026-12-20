@@ -442,8 +442,16 @@ defmodule Atlas.Control.ServiceCoverage do
 
   defp fingerprint(path) do
     case File.stat(path, time: :posix) do
-      {:ok, stat} -> %{"size" => stat.size, "mtime" => stat.mtime, "ctime" => stat.ctime}
-      _ -> nil
+      {:ok, stat} ->
+        identity =
+          if Path.basename(path) == "nominatim.osm.pbf",
+            do: %{"inode" => stat.inode},
+            else: %{"ctime" => stat.ctime}
+
+        Map.merge(identity, %{"size" => stat.size, "mtime" => stat.mtime})
+
+      _ ->
+        nil
     end
   end
 

@@ -228,6 +228,13 @@ defmodule AtlasWeb.Settings.ServicesTab do
           phx-click="settings_tab" phx-value-tab="region" phx-target={@myself}>
           Choose regions
         </button>
+        <p :if={@snapshot && @snapshot[:import_retry]} class="mt-1 text-error">
+          Region preparation failed. Check the apply log before retrying.
+        </p>
+        <button :if={(@status == :error || (@snapshot && @snapshot[:import_retry])) && !@pending?} type="button" id="retry-nominatim"
+          class="ml-3 font-semibold text-primary" phx-click="retry_nominatim">
+          Retry import
+        </button>
         <p :if={@snapshot && @snapshot[:last_error]} class="mt-1 break-words text-error">{@snapshot.last_error}</p>
       </div>
       <button type="button" phx-click={JS.push_focus() |> JS.push("open_service_coverage", value: %{name: @svc.name})}

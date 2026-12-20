@@ -102,7 +102,12 @@ The dedicated `nominatim-db` Docker volume persists across stops and container
 recreation. On startup the wrapper checks the PBF digest and reuses a completed
 import when the content matches. Changed data triggers a full in-place rebuild.
 The previous local database is replaced and the API is unavailable during import.
-After a failure, check free space and logs, then retry the apply. Disabling
+Atlas checks single extracts with Osmium before staging. If a merge fails,
+Atlas checks each source and moves rejected files aside with an `.invalid`
+suffix. Check free space and logs, then use **Retry import** in Services
+for the last applied selection. A failed preparation retries the affected
+services together while Atlas is running.
+Disabled regional services prepare skipped inputs when enabled later. Disabling
 Nominatim or clearing the selection keeps the data. Avoid `docker compose down -v`
 if you want to keep the database. Set `NOMINATIM_THREADS` to adjust the import
 worker count (default 2).

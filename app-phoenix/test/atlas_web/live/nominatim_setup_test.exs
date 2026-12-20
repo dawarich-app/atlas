@@ -39,28 +39,182 @@ defmodule AtlasWeb.NominatimSetupTest do
 
     runner = fn "docker", args ->
       send(parent, {:compose, args})
-      Map.get(tags, :compose_result, {"", 0})
+
+      case args do
+        ["compose", "ps", "-a", "-q", "valhalla"] -> {"routing-container", 0}
+        _ -> Map.get(tags, :compose_result, {"", 0})
+      end
     end
 
     start_supervised!({DockerCompose, runner: runner, env_file: nil})
 
+    validations = :atomics.new(1, [])
+
     start_supervised!(
       {RegionApplier,
        data_dir: dir,
+       validate_input: fn file ->
+         File.read!(file) != "corrupt" and not Map.get(tags, :invalid_input, false) and
+           :atomics.add_get(validations, 1, 1) != tags[:fail_validation]
+       end,
        downloader: fn url, dest, _ ->
-         send(parent, {:download, url})
-         File.write!(dest, Path.basename(url))
+         unless File.exists?(dest) do
+           send(parent, {:download, url})
+           File.write!(dest, Path.basename(url))
+         end
+
          {:ok, dest}
        end,
-       osmium_merge: fn path, sources, output ->
-         File.write!(Path.expand(output, path), Enum.join(sources, "+"))
-         {:ok, ""}
-       end,
+       osmium_merge: &merge_sources/3,
        osmium_convert: fn _, _, _ -> {:error, 1, "unexpected XML conversion"} end}
     )
 
     Phoenix.PubSub.subscribe(Atlas.PubSub, RegionApplier.topic())
     :ok
+  end
+
+  defp merge_sources(path, sources, output) do
+    if Enum.any?(sources, &(File.read!(Path.join(path, &1)) == "corrupt")) do
+      {:error, 1, "invalid PBF"}
+    else
+      File.write!(Path.expand(output, path), Enum.join(sources, "+"))
+      {:ok, ""}
+    end
+  end
+
+  test "retrying a failed merge downloads only the corrupt source", %{conn: conn, tmp_dir: dir} do
+    sources = Path.join(dir, "osm/sources")
+    File.mkdir_p!(sources)
+    File.write!(Path.join(sources, "Berlin.osm.pbf"), "corrupt")
+    RegionSelection.toggle("berlin")
+    RegionSelection.toggle("germany")
+    {:ok, view, _} = live(conn, ~p"/?tab=settings")
+    view |> element(@toggle) |> render_click()
+    view |> element(@apply) |> render_click()
+    assert_receive {:apply_error, %{phase: :merging}}, 2000
+    assert_received {:download, germany}
+    assert germany =~ "germany-latest"
+    assert File.exists?(Path.join(sources, "Berlin.osm.pbf.invalid"))
+    view |> element("#retry-nominatim") |> render_click()
+    assert_receive {:apply_done, _}, 2000
+    assert_received {:download, berlin}
+    assert berlin =~ "Berlin.osm.pbf"
+    refute_received {:download, _}
+  end
+
+  @tag invalid_input: true
+  test "an invalid replacement never starts the old dataset on reboot", %{tmp_dir: dir} do
+    File.mkdir_p!(Path.join(dir, "osm"))
+    path = Path.join(dir, "osm/nominatim.osm.pbf")
+    File.write!(path, "old")
+    assert {:ok, _} = RegionApplier.start(["berlin"], install_nominatim: true)
+    assert_receive {:apply_error, %{phase: :staging}}, 2000
+    assert File.read!(path) == "old"
+    assert File.exists?(Path.join(dir, "osm/sources/Berlin.osm.pbf.invalid"))
+    refute Repo.get_by!(Service, name: "nominatim").enabled
+    refute_received {:compose, _}
+
+    stop_supervised!(ServiceState)
+    start_supervised!({ServiceState, {"nominatim", "geocoding", Parsers.Nominatim}})
+    ServiceState.reconcile("nominatim")
+    assert_receive {:compose, ["compose", "ps", "-q", "--status", "running", "nominatim"]}
+    refute ServiceState.snapshot("nominatim").enabled?
+    refute_receive {:compose, ["compose", "up" | _]}
+  end
+
+  test "preparation is transient until the selected input is staged" do
+    assert :ok = ServiceState.prepare_nominatim()
+    refute Repo.get_by!(Service, name: "nominatim").enabled
+    assert is_nil(Nominatim.url())
+    assert :ok = ServiceState.nominatim_failed()
+    refute ServiceState.snapshot("nominatim").enabled?
+  end
+
+  test "later routing activation stages the applied region before starting Valhalla", %{
+    conn: conn,
+    tmp_dir: dir
+  } do
+    Repo.insert!(%Service{name: "valhalla", profile: "routing"})
+    start_supervised!({ServiceState, {"valhalla", "routing", Parsers.Valhalla}}, id: :routing)
+    RegionSelection.toggle("berlin")
+    {:ok, view, _} = live(conn, ~p"/?tab=settings")
+    view |> element(@toggle) |> render_click()
+    view |> element(@apply) |> render_click()
+    assert_receive {:apply_done, _}, 2000
+    refute File.exists?(Path.join(dir, "valhalla/region.osm.pbf"))
+    render_hook(view, "clear_regions", %{})
+    view |> element(@apply) |> render_click()
+    view |> element("input[phx-click=toggle_service][phx-value-name=valhalla]") |> render_click()
+    assert view |> element(@apply) |> render_click() =~ "Applying region berlin"
+    assert_receive {:compose, ["compose", "up", "-d", "valhalla"]}, 2000
+    assert_receive {:apply_done, _}, 2000
+    assert RegionApplier.deferred_regions("valhalla") == []
+    assert File.read!(Path.join(dir, "valhalla/region.osm.pbf")) == "Berlin.osm.pbf"
+  end
+
+  @tag fail_validation: 2
+  test "a failed replacement can be retried while the old region is still serving", %{
+    conn: conn,
+    tmp_dir: dir
+  } do
+    RegionSelection.toggle("berlin")
+    {:ok, view, _} = live(conn, ~p"/?tab=settings")
+    view |> element(@toggle) |> render_click()
+    view |> element(@apply) |> render_click()
+    assert_receive {:apply_done, _}, 2000
+    ServiceState.feed("nominatim", "Application startup complete.")
+    assert ServiceState.snapshot("nominatim").ready?
+
+    RegionSelection.clear()
+    RegionSelection.toggle("germany")
+    render_hook(view, "apply_selection", %{})
+    assert_receive {:apply_error, %{phase: :staging}}, 2000
+    assert ServiceState.snapshot("nominatim").ready?
+    assert File.read!(Path.join(dir, "osm/nominatim.osm.pbf")) == "Berlin.osm.pbf"
+    {:ok, refreshed, _} = live(conn, ~p"/?tab=settings")
+    refreshed |> element("#retry-nominatim") |> render_click()
+    assert_receive {:apply_done, %{regions: ["germany"]}}, 2000
+    refute has_element?(refreshed, "#retry-nominatim")
+    refute File.read!(Path.join(dir, "osm/nominatim.osm.pbf")) == "Berlin.osm.pbf"
+  end
+
+  @tag fail_validation: 1
+  test "retrying a shared install also stages the new routing input", %{conn: conn, tmp_dir: dir} do
+    Repo.insert!(%Service{name: "valhalla", profile: "routing", enabled: true})
+    start_supervised!({ServiceState, {"valhalla", "routing", Parsers.Valhalla}}, id: :routing)
+    RegionSelection.toggle("berlin")
+    {:ok, view, _} = live(conn, ~p"/?tab=settings")
+    view |> element(@toggle) |> render_click()
+    view |> element(@apply) |> render_click()
+    assert_receive {:apply_error, %{phase: :staging}}, 2000
+    view |> element("#retry-nominatim") |> render_click()
+    assert_receive {:apply_done, _}, 2000
+    assert_received {:apply_restarting, ["nominatim", "valhalla"]}
+    File.rm!(Path.join(dir, "osm/sources/Berlin.osm.pbf"))
+
+    summary =
+      ServiceCoverage.summary(data_dir: dir, health: %{capabilities: %{"nominatim" => "up"}})
+
+    assert [region] = summary.capabilities.nominatim.regions
+    assert region =~ "Berlin"
+
+    for file <- ~w(osm/nominatim.osm.pbf valhalla/region.osm.pbf) do
+      assert File.read!(Path.join(dir, file)) == "Berlin.osm.pbf"
+    end
+  end
+
+  @tag compose_result: {"image pull failed", 1}
+  test "an unsuccessful import can be retried in Settings", %{conn: conn} do
+    RegionSelection.toggle("berlin")
+    {:ok, view, _} = live(conn, ~p"/?tab=settings")
+    view |> element(@toggle) |> render_click()
+    view |> element(@apply) |> render_click()
+    assert_receive {:apply_error, _}, 2000
+    assert_received {:apply_restarting, ["nominatim"]}
+    assert has_element?(view, "#retry-nominatim")
+    view |> element("#retry-nominatim") |> render_click()
+    assert_receive {:apply_restarting, ["nominatim"]}
+    assert_receive {:apply_error, _}, 2000
   end
 
   test "install requires regions and imports a changed shared selection", %{
@@ -140,6 +294,7 @@ defmodule AtlasWeb.NominatimSetupTest do
 
   test "external URL takes precedence even with an enabled local row", %{conn: conn} do
     ServiceState.prepare_nominatim()
+    ServiceState.nominatim_result({:ok, ""})
     System.put_env("NOMINATIM_URL", "https://example.test/geo")
     {:ok, view, _} = live(conn, ~p"/?tab=settings")
     refute has_element?(view, @toggle)

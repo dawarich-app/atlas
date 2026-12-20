@@ -75,22 +75,28 @@ defmodule Atlas.Control.ApplyProjection do
 
     enabled_services = projected_service_names(intents)
 
+    enabled_services =
+      if Atlas.Control.Nominatim.managed?(),
+        do: enabled_services,
+        else: List.delete(enabled_services, "nominatim")
+
     lines =
       Enum.map(enabled_services, fn svc ->
         %{
           name: svc,
-          disk_gb: Map.get(table, svc, 0.0),
-          hours: Map.get(@hours, svc, 0.0)
+          disk_gb: Map.get(table, svc),
+          hours: Map.get(@hours, svc)
         }
       end)
 
     total_disk_gb =
-      lines |> Enum.map(& &1.disk_gb) |> Enum.sum() |> ensure_float() |> Float.round(1)
+      lines |> Enum.map(&(&1.disk_gb || 0.0)) |> Enum.sum() |> ensure_float() |> Float.round(1)
 
     first_boot_hours =
-      lines |> Enum.map(& &1.hours) |> max_or_zero() |> ensure_float() |> Float.round(1)
+      lines |> Enum.map(&(&1.hours || 0.0)) |> max_or_zero() |> ensure_float() |> Float.round(1)
 
     %{
+      nominatim_import: "nominatim" in enabled_services,
       total_disk_gb: total_disk_gb,
       first_boot_hours: first_boot_hours,
       lines: lines,

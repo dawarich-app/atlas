@@ -45,6 +45,7 @@ defmodule Atlas.Control.ServiceState do
     :update_status,
     :last_error,
     :pending_persist?,
+    :import_retry,
     :compose_ref
   ]
 
@@ -73,14 +74,13 @@ defmodule Atlas.Control.ServiceState do
   def transit_state(name, enabled, result),
     do: GenServer.call(Registry.via(name), {:transit_state, enabled, result})
 
-  # Persist the intent only once RegionApplier accepts the job. A regular
-  # enable would start importing the previous selection before staging finishes.
   def prepare_nominatim, do: GenServer.call(Registry.via("nominatim"), :prepare_import)
 
   def nominatim_result(result),
     do: GenServer.call(Registry.via("nominatim"), {:import_result, result})
 
-  def nominatim_failed, do: GenServer.call(Registry.via("nominatim"), :import_failed)
+  def nominatim_failed(retry \\ nil),
+    do: GenServer.call(Registry.via("nominatim"), {:import_failed, retry})
 
   def disable(name), do: GenServer.call(Registry.via(name), :disable)
 
@@ -147,18 +147,29 @@ defmodule Atlas.Control.ServiceState do
   end
 
   @impl true
-  def handle_call(:import_failed, _from, %{phase: "preparing input", enabled?: true} = state),
-    do:
-      compose_state(
-        state,
-        true,
-        {:error, 1, "Could not prepare the import. Check the region apply log."}
-      )
+  def handle_call(
+        {:import_failed, retry},
+        _from,
+        %{phase: "preparing input", enabled?: true} = state
+      ),
+      do:
+        compose_state(
+          %{state | import_retry: retry},
+          false,
+          {:error, 1, "Could not prepare the import. Check the region apply log."}
+        )
 
-  def handle_call(:import_failed, _from, state), do: {:reply, :ok, state}
+  # The previous database can still be healthy after a failed replacement.
+  def handle_call({:import_failed, retry}, _from, %{enabled?: true} = state) do
+    state = %{state | import_retry: retry}
+    broadcast(state)
+    {:reply, :ok, state}
+  end
+
+  def handle_call({:import_failed, _}, _from, state), do: {:reply, :ok, state}
 
   def handle_call({:import_result, result}, _from, %{enabled?: true} = state),
-    do: compose_state(state, true, result)
+    do: compose_state(%{state | import_retry: nil}, true, result)
 
   def handle_call({:import_result, _}, _from, state), do: {:reply, :ok, state}
 
@@ -174,12 +185,12 @@ defmodule Atlas.Control.ServiceState do
         ready?: false,
         status: :starting,
         phase: "preparing input",
+        import_retry: nil,
         progress: 0.0,
         parser_acc: state.parser_mod.init(),
         last_error: nil
     }
 
-    persist_user_fields!(new_state, %{enabled: true, last_error: nil})
     broadcast(new_state)
     {:reply, :ok, new_state}
   end
@@ -209,7 +220,7 @@ defmodule Atlas.Control.ServiceState do
 
     # Keep the observed status until the stop result arrives — the container
     # is still running right now.
-    new_state = %{state | enabled?: false, last_error: nil, compose_ref: ref}
+    new_state = %{state | enabled?: false, import_retry: nil, last_error: nil, compose_ref: ref}
 
     persist_user_fields!(new_state, %{enabled: false, last_error: nil})
     broadcast(new_state)
@@ -264,6 +275,12 @@ defmodule Atlas.Control.ServiceState do
 
   # A newer enable/disable superseded this op — drop the stale result.
   def handle_info({:compose_done, _stale_ref, _op, _result}, state), do: {:noreply, state}
+
+  def handle_info(
+        {:reconcile_done, _},
+        %{name: "nominatim", phase: "preparing input", enabled?: true} = state
+      ),
+      do: {:noreply, state}
 
   def handle_info({:reconcile_done, result}, state) do
     new_state =

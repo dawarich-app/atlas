@@ -645,6 +645,32 @@ defmodule AtlasWeb.MapLive do
     do: {:noreply, AtlasWeb.LogViewer.close(socket)}
 
   @impl true
+  def handle_event("retry_nominatim", _params, socket) do
+    names = RegionSelection.applied_names()
+    snapshot = Safe.snapshot("nominatim")
+
+    inputs =
+      case snapshot do
+        %{import_retry: %{regions: ^names} = retry} -> retry
+        %{status: :error, import_retry: nil} -> %{services: ["nominatim"], activate: []}
+        _ -> nil
+      end
+
+    if inputs && names != [] && Atlas.Control.Nominatim.managed?() &&
+         not RegionSelection.pending_change?() && socket.assigns.pending_services == %{} do
+      {:noreply,
+       start_region_apply(socket, names,
+         services: inputs.services,
+         activate: inputs.activate,
+         install_nominatim: !snapshot.enabled?
+       )}
+    else
+      {:noreply,
+       put_flash(socket, :error, "Review your region and service changes before retrying.")}
+    end
+  end
+
+  @impl true
   def handle_event("retry_apply", _params, socket) do
     case RegionSelection.active_names() do
       [] -> {:noreply, put_flash(socket, :error, "No regions selected")}
@@ -665,7 +691,7 @@ defmodule AtlasWeb.MapLive do
          transit_switching: name,
          pending_services: Map.drop(socket.assigns.pending_services, ~w(otp motis))
        )
-       |> start_async(:transit_switch, fn -> Atlas.Control.DockerCompose.select_transit(name) end)}
+       |> start_async(:transit_switch, fn -> RegionApplier.activate(name) end)}
     end
   end
 
@@ -738,13 +764,15 @@ defmodule AtlasWeb.MapLive do
 
   defp apply_selection(socket, pending, names) do
     install = pending["nominatim"] == true
-    toggles = if install, do: Map.delete(pending, "nominatim"), else: pending
+    deferred = for {name, true} <- pending, RegionApplier.deferred_regions(name) != [], do: name
+    staged = if install, do: ["nominatim" | deferred], else: deferred
+    toggles = Map.drop(pending, staged)
     Enum.each(toggles, &apply_service_toggle/1)
 
-    region_result = apply_regions(names, install)
+    {names, region_result} =
+      apply_regions(names, staged, install_nominatim: install, activate: deferred)
 
-    remaining =
-      if install and not match?({:ok, _}, region_result), do: %{"nominatim" => true}, else: %{}
+    remaining = if match?({:ok, _}, region_result), do: %{}, else: Map.take(pending, staged)
 
     socket = assign(socket, pending_services: remaining, service_status: refresh_service_status())
     send_update(AtlasWeb.SettingsPanel, id: "settings-panel", pending_services: remaining)
@@ -768,27 +796,30 @@ defmodule AtlasWeb.MapLive do
     end
   end
 
-  defp apply_regions([], _) do
+  defp apply_regions([], [name | _] = staged, opts) do
+    names = RegionApplier.deferred_regions(name)
+    {names, Safe.call(fn -> RegionApplier.start(names, [services: staged] ++ opts) end)}
+  end
+
+  defp apply_regions([], [], _) do
     if RegionSelection.pending_change?() do
       RegionSelection.mark_applied!()
-      :selection_cleared
+      {[], :selection_cleared}
     else
-      :no_region
+      {[], :no_region}
     end
   end
 
-  defp apply_regions(names, install) do
+  defp apply_regions(names, staged, opts) do
     cond do
       Safe.call(&RegionSelection.pending_change?/0, true) ->
-        Safe.call(fn -> RegionApplier.start(names, install_nominatim: install) end)
+        {names, Safe.call(fn -> RegionApplier.start(names, opts) end)}
 
-      install ->
-        Safe.call(fn ->
-          RegionApplier.start(names, install_nominatim: true, services: ["nominatim"])
-        end)
+      staged != [] ->
+        {names, Safe.call(fn -> RegionApplier.start(names, [services: staged] ++ opts) end)}
 
       true ->
-        :no_region
+        {names, :no_region}
     end
   end
 
@@ -1083,6 +1114,13 @@ defmodule AtlasWeb.MapLive do
   end
 
   @impl true
+  def handle_async(:transit_switch, {:ok, {:ok, :preparing}}, socket) do
+    {:noreply,
+     socket
+     |> assign(transit_switching: nil)
+     |> put_flash(:info, "Preparing regional data for public transport.")}
+  end
+
   def handle_async(:transit_switch, {:ok, {:ok, _}}, socket) do
     {:noreply,
      socket
@@ -1371,8 +1409,8 @@ defmodule AtlasWeb.MapLive do
     end)
   end
 
-  defp start_region_apply(socket, names) do
-    case Safe.call(fn -> RegionApplier.start(names) end) do
+  defp start_region_apply(socket, names, opts \\ []) do
+    case Safe.call(fn -> RegionApplier.start(names, opts) end) do
       {:ok, job_id} ->
         assign(socket,
           apply_status: %{job_id: job_id, regions: names, phase: :downloading, progress: nil}

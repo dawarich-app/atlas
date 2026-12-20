@@ -1,7 +1,7 @@
 defmodule AtlasWeb.Admin.ServicesLive do
   use AtlasWeb, :live_view
 
-  alias Atlas.Control.{Jobs, Safe, Seeder, Service, ServiceSchedule, ServiceState}
+  alias Atlas.Control.{Jobs, RegionApplier, Safe, Seeder, Service, ServiceSchedule, ServiceState}
   alias Atlas.Repo
 
   @impl true
@@ -26,7 +26,7 @@ defmodule AtlasWeb.Admin.ServicesLive do
       {:noreply,
        socket
        |> assign(transit_switching: name)
-       |> start_async(:transit_switch, fn -> Atlas.Control.DockerCompose.select_transit(name) end)}
+       |> start_async(:transit_switch, fn -> RegionApplier.activate(name) end)}
     end
   end
 
@@ -39,7 +39,7 @@ defmodule AtlasWeb.Admin.ServicesLive do
     if enabled_str == "true" do
       Safe.call(fn -> ServiceState.disable(name) end)
     else
-      Safe.call(fn -> ServiceState.enable(name) end)
+      Safe.call(fn -> RegionApplier.activate(name) end)
     end
 
     {:noreply, assign(socket, services: load_services())}
@@ -93,6 +93,13 @@ defmodule AtlasWeb.Admin.ServicesLive do
   end
 
   @impl true
+  def handle_async(:transit_switch, {:ok, {:ok, :preparing}}, socket) do
+    {:noreply,
+     socket
+     |> assign(transit_switching: nil)
+     |> put_flash(:info, "Preparing regional data for public transport.")}
+  end
+
   def handle_async(:transit_switch, {:ok, {:ok, _}}, socket) do
     {:noreply,
      socket

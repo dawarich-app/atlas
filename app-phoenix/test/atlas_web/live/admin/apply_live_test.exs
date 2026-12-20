@@ -21,6 +21,23 @@ defmodule AtlasWeb.Admin.ApplyLiveTest do
     {:ok, conn: conn}
   end
 
+  test "a managed rebuild shows downtime and unknown resource estimates", %{conn: conn} do
+    for key <- ~w(ATLAS_MANAGE_NOMINATIM NOMINATIM_URL) do
+      old = System.get_env(key)
+      on_exit(fn -> if old, do: System.put_env(key, old), else: System.delete_env(key) end)
+    end
+
+    System.put_env("ATLAS_MANAGE_NOMINATIM", "true")
+    System.delete_env("NOMINATIM_URL")
+    Repo.insert!(%Atlas.Control.Service{name: "nominatim", profile: "geocoding", enabled: true})
+    RegionSelection.toggle("berlin")
+    {:ok, view, _} = live(conn, ~p"/admin/apply")
+    view |> element("button[phx-click=project]") |> render_click()
+    assert has_element?(view, "#admin-nominatim-warning", "unavailable")
+    assert has_element?(view, "td", "Unknown")
+    refute render(view) =~ "0.0 GB"
+  end
+
   test "GET /admin/apply with no selection shows an empty-state link", %{conn: conn} do
     {:ok, _view, html} = live(conn, ~p"/admin/apply")
 
