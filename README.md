@@ -74,11 +74,47 @@ City scale boots in minutes; country takes hours of background ingest; planet ta
 
 ## Optional Nominatim API
 
-Set `NOMINATIM_URL` to the root URL of your own Nominatim instance, reachable
-from the Atlas app container (for example `http://nominatim:8080`). Recreate
-the app after changing its environment. Atlas does not install Nominatim,
-import OSM data or manage replication. Photon continues to serve the map UI
-and the existing geocoding endpoints.
+Photon continues to serve map search and the existing geocoding endpoints.
+Nominatim has its own API and is off by default.
+
+### Install from Settings
+
+Use the full Compose stack with a matching Atlas app, Compose file and
+`scripts/nominatim/start.sh`. The app needs access to the Docker socket.
+Leave `NOMINATIM_URL` empty.
+
+1. Open **Settings → Services → Address search** and enable **Nominatim**.
+2. Select **Choose regions**. Pick one or more regions in the shared **Region**
+   tab. Start with a small area. Imports can take hours and require substantial
+   RAM and SSD space beyond the download size.
+3. Review the selection and click **Apply changes**. Check progress in
+   **Region** and the Nominatim logs in **Services**. Verify that
+   `/api/v1/nominatim/status?format=json` returns numeric `status` equal to 0
+   and test a search inside the selected area.
+
+Installing with an unchanged selection runs only the Nominatim import.
+Changing the shared selection also affects other enabled regional services.
+Atlas stages the selected or merged PBF at `data/osm/nominatim.osm.pbf`.
+Coverage describes that input. Check readiness separately. Atlas reuses
+cached extracts and does not configure incremental replication.
+
+The dedicated `nominatim-db` Docker volume persists across stops and container
+recreation. On startup the wrapper checks the PBF digest and reuses a completed
+import when the content matches. Changed data triggers a full in-place rebuild.
+The previous local database is replaced and the API is unavailable during import.
+After a failure, check free space and logs, then retry the apply. Disabling
+Nominatim or clearing the selection keeps the data. Avoid `docker compose down -v`
+if you want to keep the database. Set `NOMINATIM_THREADS` to adjust the import
+worker count (default 2).
+
+### Use an external server
+
+Set `NOMINATIM_URL` to a trusted root URL reachable from the Atlas app
+and recreate the app. A configured URL takes precedence and hides local
+installation controls. Turn off the local instance before switching to an
+external server. The minimal Dokploy stack supports external servers only.
+
+### API examples
 
 Clients can use `/api/v1/nominatim` as their Nominatim base URL. For a dataset
 covering Berlin, try these GET requests against Atlas.
@@ -95,8 +131,8 @@ upstream status, content type and body. Debug output and JSONP are disabled.
 Keep credentials out of query strings. The mirror does not forward client
 cookies or authorization headers and does not follow redirects.
 
-Without a valid HTTP(S) URL the routes return 501 and health and coverage
-omit Nominatim. A connection failure returns 503 and a timeout returns 504.
+With neither a managed instance enabled nor a valid external URL, the routes
+return 501 and health and coverage omit Nominatim. A connection failure returns 503 and a timeout returns 504.
 See [Nominatim deployment and verification](DEPLOY-DOKPLOY.md#optional-nominatim)
 for health checks, region labels and timeouts.
 

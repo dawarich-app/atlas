@@ -1,6 +1,6 @@
 defmodule Atlas.Control.Seeder do
   @moduledoc """
-  Boot-time seeding for the 8 known upstream services.
+  Boot-time seeding for the known upstream services.
 
   Idempotent on both layers:
 
@@ -17,6 +17,7 @@ defmodule Atlas.Control.Seeder do
   import Ecto.Query
 
   @services [
+    %{name: "nominatim", profile: "geocoding", parser: Parsers.Nominatim},
     %{name: "photon", profile: "geocoding", parser: Parsers.Photon},
     %{name: "placeholder", profile: "geocoding", parser: Parsers.Placeholder},
     %{name: "libpostal", profile: "geocoding", parser: Parsers.Libpostal},
@@ -36,8 +37,10 @@ defmodule Atlas.Control.Seeder do
   def seed_and_start! do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
+    services = known_services()
+
     rows =
-      Enum.map(@services, fn s ->
+      Enum.map(services, fn s ->
         %{name: s.name, profile: s.profile, inserted_at: now, updated_at: now}
       end)
 
@@ -46,18 +49,22 @@ defmodule Atlas.Control.Seeder do
     other = if Atlas.Settings.transit_backend() == "otp", do: "motis", else: "otp"
     Repo.update_all(from(s in Service, where: s.name == ^other), set: [enabled: false])
 
-    Enum.each(@services, fn s ->
+    Enum.each(services, fn s ->
       case ServiceSupervisor.start_service(s.name, s.profile, s.parser) do
         {:ok, _pid} -> :ok
         {:error, {:already_started, _pid}} -> :ok
       end
     end)
 
-    Enum.each(@services, fn s -> Atlas.Control.ServiceState.reconcile(s.name) end)
+    Enum.each(services, fn s -> Atlas.Control.ServiceState.reconcile(s.name) end)
 
     :ok
   end
 
   @doc "List the known service definitions."
-  def known_services, do: @services
+  def known_services do
+    if Atlas.Control.Nominatim.managed?(),
+      do: @services,
+      else: Enum.reject(@services, &(&1.name == "nominatim"))
+  end
 end

@@ -17,8 +17,8 @@ defmodule AtlasWeb.Settings.Atoms do
       <span class="text-sm font-bold text-primary">
         Installing {@count} service{if @count > 1, do: "s"}
       </span>
-      <span class="ml-auto text-[13px] font-semibold tabular-nums text-primary">{@avg}%</span>
-      <div class="w-full">
+      <span :if={@avg} class="ml-auto text-[13px] font-semibold tabular-nums text-primary">{@avg}%</span>
+      <div :if={@avg} class="w-full">
         <.progress_bar value={@avg * 1.0} tone="primary" />
       </div>
     </div>

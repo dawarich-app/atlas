@@ -105,6 +105,7 @@ defmodule Atlas.Control.ApplyTimeline do
   @service_atoms %{
     "valhalla" => :valhalla,
     "overpass" => :overpass,
+    "nominatim" => :nominatim,
     "otp" => :otp,
     "motis" => :motis
   }

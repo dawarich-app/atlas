@@ -1,19 +1,19 @@
 defmodule Atlas.Control.RegionApplier do
   @moduledoc """
-  Serializes the "apply selected regions" workflow, mirroring the Go sidecar's
-  `runApplyRegions` (atlas-control/internal/server/server.go) stage for stage:
+  Serializes the "apply selected regions" workflow.
 
     1. download PBFs into `osm/sources/` and GTFS into `gtfs/` using a shared
        pool of up to three downloads (skip when present)
     2. wait for all downloads; GTFS failures are non-fatal
     3. materialise `osm/current.osm.pbf` — relative symlink for one source,
        `osmium merge` via `.partial` + rename for several
-    4. stage OTP inputs (`otp/region.osm.pbf` + GTFS zips, drop `graph.obj`)
+    4. stage inputs for routing, transit and managed Nominatim. A Nominatim-only
+       job materialises `osm/nominatim.osm.pbf` directly and leaves shared inputs alone.
     5. convert to `osm/current.osm.bz2` for overpass — last, because it only
        feeds overpass and can run for hours. Failure is fatal to the apply (a
        swallowed one would leave overpass importing a stale snapshot silently)
        but the other services still get restarted onto their fresh data.
-    6. `docker compose restart` the enabled ingest services
+    6. restart enabled ingest services, creating or recreating Nominatim with its persistent volume
 
   All paths are container-local under `data_dir` (default `/work/data`) — no
   host-path translation. Every stage broadcasts on the stable topic
@@ -44,8 +44,11 @@ defmodule Atlas.Control.RegionApplier do
 
   alias Atlas.Control.{
     ApplyLog,
+    Nominatim,
     OtpBuildConfig,
     RegionCatalog,
+    Safe,
+    ServiceState,
     TransitSourceFiles,
     TransitSources
   }
@@ -125,7 +128,11 @@ defmodule Atlas.Control.RegionApplier do
       missing = Enum.find(regions, &is_nil(state.catalog_find.(&1))) ->
         {:reply, {:error, {:region_not_found, missing}}, state}
 
+      opts[:install_nominatim] && not prepare_nominatim(regions) ->
+        {:reply, {:error, :nominatim_unavailable}, state}
+
       true ->
+        services = apply_services(state, opts)
         job_id = Ecto.UUID.generate()
         entries = Enum.map(regions, state.catalog_find)
         broadcast({:apply_start, %{job_id: job_id, regions: regions}})
@@ -141,7 +148,7 @@ defmodule Atlas.Control.RegionApplier do
               run_pipeline(
                 %{
                   state
-                  | services: Keyword.get(opts, :services),
+                  | services: services,
                     transit_sources: sources,
                     transit_only: Keyword.get(opts, :transit_only, false)
                 },
@@ -155,6 +162,7 @@ defmodule Atlas.Control.RegionApplier do
               :exit, reason -> {:error, :unexpected, {:exit, reason}}
             end
 
+          report_install_failure(opts[:install_nominatim], result)
           send(parent, {:applier_done, job_id, regions, result})
         end)
 
@@ -192,6 +200,33 @@ defmodule Atlas.Control.RegionApplier do
 
   def handle_info(_other, state), do: {:noreply, state}
 
+  defp report_install_failure(true, {:error, _, _}),
+    do: Safe.call(&ServiceState.nominatim_failed/0)
+
+  defp report_install_failure(_, _), do: :ok
+
+  defp prepare_nominatim(regions) do
+    regions != [] and Nominatim.managed?() and Safe.call(&ServiceState.prepare_nominatim/0) == :ok
+  end
+
+  # Only stage Nominatim for an enabled, managed instance. Scope the job
+  # to the active consumers so an address-only install skips XML and GTFS.
+  defp apply_services(state, opts) do
+    cond do
+      opts[:services] ->
+        opts[:services]
+
+      Nominatim.managed?() and state.enabled?.("nominatim") ->
+        Enum.filter(
+          ["nominatim", "valhalla", "overpass", Atlas.Settings.transit_backend()],
+          state.enabled?
+        )
+
+      true ->
+        nil
+    end
+  end
+
   ## Pipeline (runs inside the Task)
 
   defp run_pipeline(%{transit_only: true} = state, job_id, _regions, _entries) do
@@ -214,6 +249,7 @@ defmodule Atlas.Control.RegionApplier do
 
     with {:ok, sources} <- download_sources(state, job_id, entries, sources_dir, gtfs_dir),
          :ok <- materialize_current(state, job_id, osm_dir, sources_dir, sources),
+         :ok <- stage_nominatim(state, osm_dir, sources),
          :ok <-
            for_services(state, ["valhalla"], fn -> stage_valhalla(state, job_id, osm_dir) end),
          :ok <-
@@ -228,7 +264,7 @@ defmodule Atlas.Control.RegionApplier do
       # withhold fresh data from the services that are ready for it.
       case convert_for_overpass(state, job_id, osm_dir) do
         :ok ->
-          restart_services(state, job_id, @ingest_services ++ [Atlas.Settings.transit_backend()])
+          restart_services(state, job_id, ingest_services(state))
 
         {:error, _phase, _reason} = error ->
           restart_after_failed_convert(state, job_id)
@@ -352,27 +388,58 @@ defmodule Atlas.Control.RegionApplier do
 
   defp materialize_current(state, job_id, osm_dir, sources_dir, sources) do
     progress(state, job_id, :merging, %{region: nil, progress: nil})
-    current = Path.join(osm_dir, "current.osm.pbf")
+    file = if state.services == ["nominatim"], do: "nominatim.osm.pbf", else: "current.osm.pbf"
+    current = Path.join(osm_dir, file)
 
     case sources do
       [single] ->
-        File.rm(current)
-
-        case File.ln_s(Path.join("sources", single), current) do
-          :ok -> :ok
+        case File.ln_s(Path.join("sources", single), current <> ".partial") do
+          :ok -> File.rename!(current <> ".partial", current)
           {:error, reason} -> {:error, :merging, {:symlink, reason}}
         end
 
       many ->
-        case state.osmium_merge.(sources_dir, many, "../current.osm.pbf.partial") do
+        case state.osmium_merge.(sources_dir, many, "../#{file}.partial") do
           {:ok, _out} ->
-            File.rm(current)
             File.rename!(current <> ".partial", current)
             :ok
 
           {:error, code, output} ->
             {:error, :merging, {code, output}}
         end
+    end
+  end
+
+  # Pin the import input independently of current.osm.pbf so a later
+  # transit-only or routing-only job cannot change it under Nominatim.
+  defp stage_nominatim(%{services: services}, dir, sources)
+       when is_list(services) and services != ["nominatim"] do
+    if "nominatim" in services do
+      dest = Path.join(dir, "nominatim.osm.pbf")
+
+      src =
+        case sources do
+          [single] -> Path.join([dir, "sources", single])
+          _ -> Path.join(dir, "current.osm.pbf")
+        end
+
+      with :ok <- link_or_copy(src, dest <> ".partial"),
+           :ok <- File.rename(dest <> ".partial", dest) do
+        :ok
+      else
+        {:error, reason} -> {:error, :staging, {:nominatim, reason}}
+      end
+    else
+      :ok
+    end
+  end
+
+  defp stage_nominatim(_, _, _), do: :ok
+
+  defp link_or_copy(src, dest) do
+    case File.ln(src, dest) do
+      :ok -> :ok
+      {:error, _} -> File.cp(src, dest)
     end
   end
 
@@ -557,11 +624,16 @@ defmodule Atlas.Control.RegionApplier do
   # The convert failure is what fails the apply, but a restart that also failed
   # must not vanish with it: unrecorded, the valhalla and otp rows go green off
   # the old container's log ticks.
+  defp ingest_services(state) do
+    base = @ingest_services ++ [Atlas.Settings.transit_backend()]
+    if state.services && "nominatim" in state.services, do: ["nominatim" | base], else: base
+  end
+
   defp restart_after_failed_convert(state, job_id) do
     case restart_services(
            state,
            job_id,
-           (@ingest_services ++ [Atlas.Settings.transit_backend()]) -- ["overpass"]
+           ingest_services(state) -- ["overpass"]
          ) do
       :ok -> :ok
       {:error, phase, reason} -> broadcast_error(job_id, phase, reason)
@@ -601,7 +673,15 @@ defmodule Atlas.Control.RegionApplier do
   # nothing said about it.
   defp default_restart(names) do
     names
-    |> Enum.map(fn name -> {name, Atlas.Control.DockerCompose.restart(name)} end)
+    |> Enum.map(fn
+      "nominatim" ->
+        result = Atlas.Control.DockerCompose.start("nominatim")
+        ServiceState.nominatim_result(result)
+        {"nominatim", result}
+
+      name ->
+        {name, Atlas.Control.DockerCompose.restart(name)}
+    end)
     |> summarize_restarts()
   end
 

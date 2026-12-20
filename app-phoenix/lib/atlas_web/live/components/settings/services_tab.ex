@@ -20,6 +20,7 @@ defmodule AtlasWeb.Settings.ServicesTab do
   ]
 
   attr :transit_switching, :string, default: nil
+  attr :region_label, :string, default: ""
   attr :known_services, :list, required: true
   attr :service_status, :map, required: true
   attr :pending_services, :map, default: %{}
@@ -45,6 +46,7 @@ defmodule AtlasWeb.Settings.ServicesTab do
       <.category
         :for={{profile, label, cat_icon} <- @categories}
         :if={services_in(@known_services, profile) != []}
+        region_label={@region_label}
         profile={profile}
         label={label}
         cat_icon={cat_icon}
@@ -64,6 +66,7 @@ defmodule AtlasWeb.Settings.ServicesTab do
 
   attr :transit_backend, :string, required: true
   attr :transit_switching, :string, default: nil
+  attr :region_label, :string, required: true
   attr :profile, :string, required: true
   attr :label, :string, required: true
   attr :cat_icon, :string, required: true
@@ -103,9 +106,13 @@ defmodule AtlasWeb.Settings.ServicesTab do
 
       <div :if={@open} class="flex flex-col gap-1.5 pb-2">
         <.transit_picker :if={@profile == "transit"} transit_backend={@transit_backend} transit_switching={@transit_switching} />
+        <p :if={@profile == "geocoding" && Atlas.Settings.nominatim_url()} class="px-3 py-2 text-sm">
+          Nominatim uses the external server configured by NOMINATIM_URL. Manage its regions on that server.
+        </p>
         <.service_row
           :for={svc <- @services}
           :if={@profile != "transit" or svc.name == @transit_backend}
+          region_label={@region_label}
           svc={svc}
           snapshot={@service_status[svc.name]}
           pending={Map.fetch(@pending_services, svc.name)}
@@ -138,6 +145,7 @@ defmodule AtlasWeb.Settings.ServicesTab do
     """
   end
 
+  attr :region_label, :string, required: true
   attr :svc, :map, required: true
   attr :snapshot, :any, default: nil
   attr :pending, :any, default: :error
@@ -174,7 +182,7 @@ defmodule AtlasWeb.Settings.ServicesTab do
           <div class="font-mono text-xs text-base-content/60">{@svc.name}</div>
         </div>
         <span class={["text-xs font-semibold capitalize tabular-nums", status_text(@status)]}>
-          {if @installing, do: "#{SF.progress_pct(@snapshot)}%", else: SF.status_label(@snapshot)}
+          {if @installing and @svc.name != "nominatim", do: "#{SF.progress_pct(@snapshot)}%", else: SF.status_label(@snapshot)}
         </span>
         <.pending_badge :if={@pending?} enabled={@enabled} />
         <div class="ml-auto flex items-center gap-1.5">
@@ -213,6 +221,15 @@ defmodule AtlasWeb.Settings.ServicesTab do
         </div>
       </div>
 
+      <div :if={@svc.name == "nominatim"} class="mt-2 text-sm">
+        <p class="text-base-content/70">Local geocoding API · Shared regions</p>
+        <p class="break-words">{@region_label}</p>
+        <button type="button" id="nominatim-choose-regions" class="mt-1 font-semibold text-primary"
+          phx-click="settings_tab" phx-value-tab="region" phx-target={@myself}>
+          Choose regions
+        </button>
+        <p :if={@snapshot && @snapshot[:last_error]} class="mt-1 break-words text-error">{@snapshot.last_error}</p>
+      </div>
       <button type="button" phx-click={JS.push_focus() |> JS.push("open_service_coverage", value: %{name: @svc.name})}
         aria-label={"Regions and data for " <> @svc.name}
         class="mt-2 text-sm font-semibold text-primary underline-offset-4 hover:underline">
@@ -224,7 +241,7 @@ defmodule AtlasWeb.Settings.ServicesTab do
       </div>
 
       <div :if={@installing} class="mt-3">
-        <.progress_bar value={SF.progress_pct(@snapshot) * 1.0} tone="warning" />
+        <.progress_bar :if={@svc.name != "nominatim"} value={SF.progress_pct(@snapshot) * 1.0} tone="warning" />
         <div :if={SF.phase_label(@snapshot)} class="mt-1.5 text-xs font-semibold capitalize text-warning">
           {SF.phase_label(@snapshot)}
         </div>
@@ -235,7 +252,7 @@ defmodule AtlasWeb.Settings.ServicesTab do
         <span>Last status: {updated_label(@snapshot)} UTC</span>
       </div>
 
-      <div class="mt-2.5 border-t border-base-content/[0.07] pt-2.5">
+      <div :if={@svc.name != "nominatim"} class="mt-2.5 border-t border-base-content/[0.07] pt-2.5">
         <button
           type="button"
           phx-click="toggle_upd"
@@ -316,7 +333,9 @@ defmodule AtlasWeb.Settings.ServicesTab do
   defp install_avg([]), do: 0
 
   defp install_avg(snaps) do
-    (Enum.reduce(snaps, 0, &(&2 + SF.progress_pct(&1))) / length(snaps)) |> round()
+    unless Enum.any?(snaps, &(&1[:name] == "nominatim")) do
+      (Enum.reduce(snaps, 0, &(&2 + SF.progress_pct(&1))) / length(snaps)) |> round()
+    end
   end
 
   defp status_text(:ready), do: "text-primary"
@@ -324,6 +343,7 @@ defmodule AtlasWeb.Settings.ServicesTab do
   defp status_text(status) when status in [:error, :unhealthy], do: "text-error"
   defp status_text(_), do: "text-base-content/55"
 
+  defp service_title("nominatim"), do: "Nominatim"
   defp service_title("photon"), do: "Address and place search"
   defp service_title("libpostal"), do: "Address parsing"
   defp service_title("placeholder"), do: "City and region search"
@@ -333,6 +353,10 @@ defmodule AtlasWeb.Settings.ServicesTab do
   defp service_title("motis"), do: "MOTIS"
   defp service_title("whosonfirst"), do: "Administrative place data"
   defp service_title(name), do: name
+
+  defp service_description("nominatim"),
+    do:
+      "Imports OpenStreetMap data for search, reverse geocoding and lookup. Map search still uses Photon. Turning this off keeps the database."
 
   defp service_description("photon"),
     do: "Finds addresses and named places in the installed search dataset."

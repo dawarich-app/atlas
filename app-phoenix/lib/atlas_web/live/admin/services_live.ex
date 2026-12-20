@@ -31,6 +31,10 @@ defmodule AtlasWeb.Admin.ServicesLive do
   end
 
   @impl true
+  def handle_event("toggle_service", %{"name" => "nominatim", "enabled" => "false"}, socket) do
+    {:noreply, push_navigate(socket, to: ~p"/?tab=settings")}
+  end
+
   def handle_event("toggle_service", %{"name" => name, "enabled" => enabled_str}, socket) do
     if enabled_str == "true" do
       Safe.call(fn -> ServiceState.disable(name) end)

@@ -79,9 +79,21 @@ defmodule AtlasWeb.SettingsPanel do
     region_names = active_region_names(selection)
     applied = applied_region_names()
     region_changed = Enum.sort(region_names) != Enum.sort(applied)
-    pending_region_names = if region_changed, do: region_names, else: []
+    installing = pending["nominatim"] == true
+
+    importing =
+      Map.get(
+        pending,
+        "nominatim",
+        ServiceFormatting.enabled?(socket.assigns.service_status["nominatim"])
+      )
+
+    pending_region_names = if region_changed or installing, do: region_names, else: []
 
     socket
+    |> assign(:nominatim_needs_region, installing and region_names == [])
+    |> assign(:nominatim_import, importing and pending_region_names != [])
+    |> assign(:selected_regions, region_names)
     |> assign(:pending_enable, enable)
     |> assign(:pending_disable, disable)
     |> assign(:pending_region_names, pending_region_names)
@@ -231,6 +243,7 @@ defmodule AtlasWeb.SettingsPanel do
         <div id="settings-tab-services" class={[@settings_tab == "services" && "atlas-fade", panel_class(@settings_tab, "services")]}>
           <Settings.ServicesTab.services_tab
             known_services={@known_services}
+            region_label={region_names_label(@selected_regions, @by_name)}
             service_status={@service_status}
             pending_services={@pending_services}
             transit_switching={@transit_switching}
@@ -246,6 +259,7 @@ defmodule AtlasWeb.SettingsPanel do
         <div class="max-h-[25vh] overflow-y-auto" aria-live="polite">
         <Settings.PendingSummary.pending_summary
           :if={@pending_count > 0}
+          nominatim_import={@nominatim_import}
           enable={@pending_enable}
           disable={@pending_disable}
           region_names={@pending_region_names}
@@ -255,6 +269,10 @@ defmodule AtlasWeb.SettingsPanel do
           pending_services={@pending_services}
         />
         </div>
+        <button :if={@nominatim_needs_region} id="nominatim-requires-region" type="button" class="mb-3 text-sm font-semibold text-primary"
+          phx-click="settings_tab" phx-value-tab="region" phx-target={@myself}>
+          Choose at least one region to install Nominatim
+        </button>
         <p :if={@pending_count == 0} class="mb-3 text-sm text-base-content/65">No pending changes.</p>
         <div class="flex flex-wrap gap-2">
         <button :if={@pending_count > 0} type="button" phx-click="discard_settings_changes" class="btn btn-ghost">
@@ -263,7 +281,7 @@ defmodule AtlasWeb.SettingsPanel do
         <button
           type="button"
           phx-click="apply_selection"
-          disabled={@pending_count == 0}
+          disabled={@pending_count == 0 or @nominatim_needs_region}
           class={["btn flex-1", @pending_count == 0 && "btn-disabled", @pending_count > 0 && "btn-primary"]}
         >
           {apply_label(@pending_count)}

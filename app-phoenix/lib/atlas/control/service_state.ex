@@ -73,6 +73,15 @@ defmodule Atlas.Control.ServiceState do
   def transit_state(name, enabled, result),
     do: GenServer.call(Registry.via(name), {:transit_state, enabled, result})
 
+  # Persist the intent only once RegionApplier accepts the job. A regular
+  # enable would start importing the previous selection before staging finishes.
+  def prepare_nominatim, do: GenServer.call(Registry.via("nominatim"), :prepare_import)
+
+  def nominatim_result(result),
+    do: GenServer.call(Registry.via("nominatim"), {:import_result, result})
+
+  def nominatim_failed, do: GenServer.call(Registry.via("nominatim"), :import_failed)
+
   def disable(name), do: GenServer.call(Registry.via(name), :disable)
 
   @doc """
@@ -138,39 +147,42 @@ defmodule Atlas.Control.ServiceState do
   end
 
   @impl true
-  def handle_call({:transit_state, enabled, result}, _from, state) do
-    error =
-      case result do
-        {:error, _, output} -> trim_error(output)
-        _ -> nil
-      end
+  def handle_call(:import_failed, _from, %{phase: "preparing input", enabled?: true} = state),
+    do:
+      compose_state(
+        state,
+        true,
+        {:error, 1, "Could not prepare the import. Check the region apply log."}
+      )
 
-    status =
-      cond do
-        error -> :error
-        enabled -> :starting
-        true -> :stopped
-      end
+  def handle_call(:import_failed, _from, state), do: {:reply, :ok, state}
 
+  def handle_call({:import_result, result}, _from, %{enabled?: true} = state),
+    do: compose_state(state, true, result)
+
+  def handle_call({:import_result, _}, _from, state), do: {:reply, :ok, state}
+
+  def handle_call({:transit_state, enabled, result}, _from, state),
+    do: compose_state(state, enabled, result)
+
+  def handle_call(:snapshot, _from, state), do: {:reply, snapshot_struct(state), state}
+
+  def handle_call(:prepare_import, _from, %{name: "nominatim"} = state) do
     new_state = %{
       state
-      | enabled?: enabled,
-        status: status,
+      | enabled?: true,
         ready?: false,
-        phase: nil,
-        progress: nil,
+        status: :starting,
+        phase: "preparing input",
+        progress: 0.0,
         parser_acc: state.parser_mod.init(),
-        compose_ref: nil,
-        last_error: error
+        last_error: nil
     }
 
-    persist_user_fields!(new_state, %{enabled: enabled, last_error: error})
-    if enabled and match?({:ok, _}, result), do: safe_start_tail(state.name)
+    persist_user_fields!(new_state, %{enabled: true, last_error: nil})
     broadcast(new_state)
     {:reply, :ok, new_state}
   end
-
-  def handle_call(:snapshot, _from, state), do: {:reply, snapshot_struct(state), state}
 
   # Enable/disable reply immediately with an optimistic status and run the
   # `docker compose` op in a Task — an image pull can take minutes and must
@@ -296,6 +308,38 @@ defmodule Atlas.Control.ServiceState do
 
   ## Internals
 
+  defp compose_state(state, enabled, result) do
+    error =
+      case result do
+        {:error, _, output} -> trim_error(output)
+        _ -> nil
+      end
+
+    status =
+      cond do
+        error -> :error
+        enabled -> :starting
+        true -> :stopped
+      end
+
+    new_state = %{
+      state
+      | enabled?: enabled,
+        status: status,
+        ready?: false,
+        phase: nil,
+        progress: nil,
+        parser_acc: state.parser_mod.init(),
+        compose_ref: nil,
+        last_error: error
+    }
+
+    persist_user_fields!(new_state, %{enabled: enabled, last_error: error})
+    if enabled and match?({:ok, _}, result), do: safe_start_tail(state.name)
+    broadcast(new_state)
+    {:reply, :ok, new_state}
+  end
+
   defp hydrate(state) do
     case Repo.get_by(Service, name: state.name) do
       nil ->
@@ -328,7 +372,11 @@ defmodule Atlas.Control.ServiceState do
 
   defp apply_parser_result(state, result) do
     next_phase = Map.get(result, :phase) || state.phase
-    next_ready = Map.get(result, :ready, false) or state.ready?
+
+    next_ready =
+      if state.name == "nominatim",
+        do: result.ready,
+        else: Map.get(result, :ready, false) or state.ready?
 
     %{
       state

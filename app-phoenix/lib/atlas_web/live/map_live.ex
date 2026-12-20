@@ -623,7 +623,7 @@ defmodule AtlasWeb.MapLive do
 
   @impl true
   def handle_event("open_service_coverage", %{"name" => name}, socket)
-      when name in ~w(photon libpostal placeholder valhalla overpass otp motis whosonfirst) do
+      when name in ~w(photon nominatim libpostal placeholder valhalla overpass otp motis whosonfirst) do
     {:noreply,
      socket
      |> cancel_async(:service_coverage)
@@ -726,37 +726,36 @@ defmodule AtlasWeb.MapLive do
   @impl true
   def handle_event("apply_selection", _params, socket) do
     pending = socket.assigns.pending_services
-    Enum.each(pending, &apply_service_toggle/1)
+    names = RegionSelection.active_names()
 
-    {region_result, region_names} =
-      case RegionSelection.active_names() do
-        [] ->
-          if RegionSelection.pending_change?() do
-            RegionSelection.mark_applied!()
-            {:selection_cleared, []}
-          else
-            {:no_region, []}
-          end
+    if pending["nominatim"] == true and names == [] do
+      {:noreply,
+       put_flash(socket, :error, "Choose at least one region before installing Nominatim.")}
+    else
+      apply_selection(socket, pending, names)
+    end
+  end
 
-        names ->
-          if Safe.call(fn -> RegionSelection.pending_change?() end, true) do
-            {Safe.call(fn -> RegionApplier.start(names) end), names}
-          else
-            # Selection unchanged since the last apply — only tools to do.
-            {:no_region, []}
-          end
-      end
+  defp apply_selection(socket, pending, names) do
+    install = pending["nominatim"] == true
+    toggles = if install, do: Map.delete(pending, "nominatim"), else: pending
+    Enum.each(toggles, &apply_service_toggle/1)
 
-    socket = assign(socket, pending_services: %{}, service_status: refresh_service_status())
-    send_update(AtlasWeb.SettingsPanel, id: "settings-panel", pending_services: %{})
+    region_result = apply_regions(names, install)
 
-    case AtlasWeb.MapLive.ApplyFlash.message(map_size(pending), region_result, region_names) do
+    remaining =
+      if install and not match?({:ok, _}, region_result), do: %{"nominatim" => true}, else: %{}
+
+    socket = assign(socket, pending_services: remaining, service_status: refresh_service_status())
+    send_update(AtlasWeb.SettingsPanel, id: "settings-panel", pending_services: remaining)
+
+    case AtlasWeb.MapLive.ApplyFlash.message(map_size(toggles), region_result, names) do
       {:info, message} ->
         apply_status =
           case region_result do
             {:ok, job_id} ->
               Safe.call(fn -> RegionSelection.mark_applied!() end)
-              %{job_id: job_id, regions: region_names, phase: :downloading, progress: nil}
+              %{job_id: job_id, regions: names, phase: :downloading, progress: nil}
 
             _ ->
               socket.assigns.apply_status
@@ -766,6 +765,30 @@ defmodule AtlasWeb.MapLive do
 
       {:error, message} ->
         {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
+  defp apply_regions([], _) do
+    if RegionSelection.pending_change?() do
+      RegionSelection.mark_applied!()
+      :selection_cleared
+    else
+      :no_region
+    end
+  end
+
+  defp apply_regions(names, install) do
+    cond do
+      Safe.call(&RegionSelection.pending_change?/0, true) ->
+        Safe.call(fn -> RegionApplier.start(names, install_nominatim: install) end)
+
+      install ->
+        Safe.call(fn ->
+          RegionApplier.start(names, install_nominatim: true, services: ["nominatim"])
+        end)
+
+      true ->
+        :no_region
     end
   end
 
