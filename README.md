@@ -194,6 +194,10 @@ APP_IMAGE=atlas-app:dev docker compose build app
 APP_IMAGE=atlas-app:dev APP_PULL_POLICY=never docker compose up -d
 ```
 
+## External data schedules
+
+See [Geodata schedules](docs/geodata-schedules.md) for the optional admin editor and worker protocol.
+
 ## Development
 
 - Phoenix app (the shipped app): [`app-phoenix/README.md`](app-phoenix/README.md)

@@ -3,6 +3,9 @@
     <h1 class="text-xl font-bold mb-4">Atlas Admin</h1>
     <ul class="menu">
       <li><.link navigate={~p"/admin/services"}>Services</.link></li>
+      <li :if={Atlas.Control.GeodataSchedules.enabled?()}>
+        <.link navigate={~p"/admin/geodata"}>Geodata updates</.link>
+      </li>
       <li><.link navigate={~p"/admin/regions"}>Regions</.link></li>
       <li><.link navigate={~p"/admin/tiles"}>Tiles</.link></li>
       <li><.link navigate={~p"/admin/apply"}>Apply</.link></li>
