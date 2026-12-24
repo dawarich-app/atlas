@@ -10,8 +10,8 @@ defmodule AtlasWeb.GeodataController do
     with [auth] <- get_req_header(conn, "authorization"),
          {:ok, host} <- Schedules.authenticate(auth),
          {:ok, jobs} <- Schedules.catalog(),
-         %{jobs: timers} = plan when map_size(timers) > 0 <- Schedules.plan(jobs, host) do
-      assign(conn, :plan, plan)
+         true <- Enum.any?(jobs, fn {_, job} -> job.host == host end) do
+      conn |> assign(:jobs, jobs) |> assign(:plan, Schedules.plan(jobs, host))
     else
       _ -> conn |> send_resp(403, "") |> halt()
     end
@@ -23,8 +23,10 @@ defmodule AtlasWeb.GeodataController do
     plan = conn.assigns.plan
 
     if params["revision"] == plan.revision do
-      {:ok, _} = Schedules.acknowledge(plan.host, plan.revision)
-      send_resp(conn, 204, "")
+      case Schedules.acknowledge(conn.assigns.jobs, plan, Map.get(params, "datasets", %{})) do
+        {:ok, _} -> send_resp(conn, 204, "")
+        :invalid -> send_resp(conn, 422, "")
+      end
     else
       send_resp(conn, 409, "")
     end

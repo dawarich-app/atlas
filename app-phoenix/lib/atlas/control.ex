@@ -25,6 +25,7 @@ defmodule Atlas.Control do
       Service,
       ServiceCoverage,
       GeodataSchedules,
+      AutoUpdates,
       RegionSelection,
       Parser,
       Registry,

@@ -57,6 +57,9 @@ config :tailwind,
   ]
 
 # Oban — background jobs (auto-update scan cron + per-service update jobs).
+transit_refresh_cron = "0 3 * * *"
+config :atlas, :transit_refresh_cron, transit_refresh_cron
+
 config :atlas, Oban,
   repo: Atlas.Repo,
   engine: Oban.Engines.Lite,
@@ -66,7 +69,7 @@ config :atlas, Oban,
     {Oban.Plugins.Cron,
      crontab: [
        {"* * * * *", Atlas.Control.Jobs.AutoUpdateScan},
-       {"0 3 * * *", Atlas.Control.Jobs.RefreshTransitSources}
+       {transit_refresh_cron, Atlas.Control.Jobs.RefreshTransitSources}
      ]}
   ]
 

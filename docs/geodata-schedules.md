@@ -25,6 +25,9 @@ Example catalog for a single job
   "datasets": {
     "routing": {
       "host": "routing-worker",
+      "tool": "valhalla",
+      "publication_mode": "manual",
+      "max_age_seconds": 3888000,
       "publication": "Manual approval after validation.",
       "schedule": {
         "graph": {
@@ -50,6 +53,35 @@ Keep job IDs stable. Before restoring an older database or changing hosts,
 pause polling so a past schedule cannot overwrite a newer local schedule.
 Coordinate policy changes with the workers. Invalid catalogs fail closed.
 
+## Read update information
+
+`GET /api/v1/auto-updates` is read-only and uses the same access policy as
+`/api/v1/coverage`. The response is documented in `/api/v1/openapi.json`.
+Tool, dataset, feed and job IDs are public. Use non-sensitive identifiers.
+Host names, worker tokens, private notes, URLs and errors remain internal.
+
+* `data.tools.<tool>.image` shows the Docker update switch, UTC cron, last
+  attempt (`last_checked_at`, `last_status`) and last successful pull
+  (`last_updated_at`). An external-only tool has a null image. A missing
+  cron has no scheduled run even if the switch is on.
+* `data.tools.<tool>.datasets.<dataset>` shows the desired `schedules` by job,
+  `sync_status`, `publication_mode` and `max_age_seconds`. A continuous job
+  has only `kind: continuous`. Optional policy fields include `tool` (defaults
+  to dataset ID), `publication_mode` (`manual` or `automatic`) and a positive
+  `max_age_seconds`. Multiple datasets can share one tool.
+* For datasets, `last_updated_at` is the source timestamp of the last known
+  active version. `last_change_observed_at` records the first check that
+  observed a different version, including a rollback. It starts as null.
+  Exact publication time may be earlier. Check `last_checked_at` and
+  `refresh_ok` separately. Failures preserve the last known version, and
+  a missing report leaves the prior check time unchanged.
+* When local transit sources are configured, the selected backend also has
+  `local_transit` with the UTC cron, global switch and `feeds` by ID. Each
+  feed has an enabled flag and the last successful validated download time.
+* Times use ISO 8601 UTC. Unknown dates are null. `data.policy` is
+  `configured`, `disabled` (no policy) or `unavailable` (invalid or unreadable).
+  The latter two still return local settings.
+
 ## Worker protocol
 
 Route `/internal/geodata/schedule` privately to the app over verified HTTPS.
@@ -71,3 +103,21 @@ Atlas needs no SSH, Docker access or worker credentials beyond the token file.
 **Applied** means the host confirmed its timer revision. Check the dataset
 monitoring separately for successful builds and active data. Atlas cannot
 publish a candidate or change an approval rule through this interface.
+
+An acknowledgement may include measurements for this host's datasets.
+The worker sends Unix seconds for the active source version and collector
+check. Send a null `updated_at` with `refresh_ok: false` on read failure.
+Omit missing measurements. Never report a staged candidate as active.
+
+```json
+{
+  "revision": "<applied revision>",
+  "datasets": {
+    "routing": {"updated_at": 1700000000, "checked_at": 1710000000, "refresh_ok": true}
+  }
+}
+```
+
+A 422 rejects the entire acknowledgement, including the timer confirmation.
+Check dataset ownership, keys, types and clock skew (up to five minutes).
+Older checks cannot overwrite a more recent observation.

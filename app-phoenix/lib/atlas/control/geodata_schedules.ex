@@ -37,23 +37,30 @@ defmodule Atlas.Control.GeodataSchedules do
          do: Jason.decode(body)
   end
 
-  defp entries({name, %{"host" => host, "publication" => note, "schedule" => schedule}}) do
+  defp entries({name, %{"host" => host, "publication" => note, "schedule" => schedule} = spec}) do
+    dataset = %{
+      dataset: name,
+      host: host,
+      note: note,
+      tool: Map.get(spec, "tool", name),
+      publication_mode: spec["publication_mode"],
+      max_age_seconds: spec["max_age_seconds"]
+    }
+
     if schedule == "continuous" do
-      [%{id: name, host: host, note: note, label: name, kinds: [], timing: nil}]
+      [Map.merge(dataset, %{id: name, label: name, kinds: [], timing: nil})]
     else
       true = is_map(schedule) and map_size(schedule) > 0
 
-      for {id, spec} <- schedule do
-        %{
+      for {id, job} <- schedule do
+        Map.merge(dataset, %{
           id: id,
-          host: host,
-          note: note,
-          label: spec["label"],
-          kinds: spec["kinds"],
-          zone: spec["zone"],
-          default: spec["default"],
-          timing: Settings.get(key(id), Jason.encode!(spec["default"])) |> Jason.decode!()
-        }
+          label: job["label"],
+          kinds: job["kinds"],
+          zone: job["zone"],
+          default: job["default"],
+          timing: Settings.get(key(id), Jason.encode!(job["default"])) |> Jason.decode!()
+        })
       end
     end
   end
@@ -62,7 +69,13 @@ defmodule Atlas.Control.GeodataSchedules do
   defp ack_key(host), do: "geodata.applied." <> host
 
   defp valid_job?(job) do
-    Enum.all?([job.id, job.host], &Regex.match?(~r/\A[a-z0-9][a-z0-9._-]{0,62}\z/, &1)) and
+    job.publication_mode in [nil, "manual", "automatic"] and
+      (is_nil(job.max_age_seconds) or
+         (is_integer(job.max_age_seconds) and job.max_age_seconds > 0)) and
+      Enum.all?(
+        [job.id, job.host, job.dataset, job.tool],
+        &Regex.match?(~r/\A[a-z0-9][a-z0-9._-]{0,62}\z/, &1)
+      ) and
       is_binary(job.note) and is_binary(job.label) and valid_timing?(job)
   end
 
@@ -165,21 +178,70 @@ defmodule Atlas.Control.GeodataSchedules do
     %{host: host, jobs: timers, revision: revision({host, timers})}
   end
 
-  def acknowledge(host, revision) do
-    Settings.set(
-      ack_key(host),
-      Jason.encode!(%{revision: revision, seen: System.system_time(:second)})
-    )
+  def acknowledge(jobs, plan, datasets) do
+    allowed = for {_, job} <- jobs, job.host == plan.host, do: job.dataset
+    now = System.system_time(:second)
+
+    if is_map(datasets) and
+         Enum.all?(datasets, fn {name, report} ->
+           name in allowed and valid_report?(report, now)
+         end) do
+      previous = read_ack(plan.host)["datasets"] || %{}
+      reports = Map.merge(Map.take(previous, allowed), datasets, &merge_report/3)
+      ack = %{revision: plan.revision, seen: now, datasets: reports}
+      Settings.set(ack_key(plan.host), Jason.encode!(ack))
+    else
+      :invalid
+    end
   end
 
-  def status(jobs, host) do
-    ack = Settings.get(ack_key(host), "{}") |> Jason.decode!()
-
+  # Observing a change bounds the switch time. The first sighting of an
+  # existing installation says nothing about when it was deployed.
+  defp merge_report(_, old, new) do
     cond do
-      is_nil(ack["seen"]) -> "Awaiting first sync"
-      System.system_time(:second) - ack["seen"] > 600 -> "Sync overdue"
-      ack["revision"] != plan(jobs, host).revision -> "Pending sync"
-      true -> "Applied"
+      new["checked_at"] < old["checked_at"] ->
+        old
+
+      is_nil(new["updated_at"]) ->
+        %{old | "checked_at" => new["checked_at"], "refresh_ok" => false}
+
+      old["updated_at"] == new["updated_at"] ->
+        Map.merge(old, new)
+
+      is_nil(old["updated_at"]) ->
+        new
+
+      true ->
+        Map.put(new, "change_observed_at", new["checked_at"])
     end
+  end
+
+  defp read_ack(host), do: Settings.get(ack_key(host), "{}") |> Jason.decode!()
+
+  defp valid_report?(
+         %{"updated_at" => stamp, "checked_at" => check, "refresh_ok" => ok} = report,
+         now
+       ) do
+    map_size(report) == 3 and is_boolean(ok) and is_integer(check) and check in 1..(now + 300) and
+      ((is_nil(stamp) and not ok) or
+         (is_integer(stamp) and stamp in 1..(check + 300) and stamp <= now + 300))
+  end
+
+  defp valid_report?(_, _), do: false
+
+  def status(jobs, host), do: confirmation(jobs, host).status
+
+  def confirmation(jobs, host) do
+    ack = read_ack(host)
+
+    status =
+      cond do
+        is_nil(ack["seen"]) -> "Awaiting first sync"
+        System.system_time(:second) - ack["seen"] > 600 -> "Sync overdue"
+        ack["revision"] != plan(jobs, host).revision -> "Pending sync"
+        true -> "Applied"
+      end
+
+    %{status: status, datasets: ack["datasets"] || %{}}
   end
 end
