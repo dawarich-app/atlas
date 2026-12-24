@@ -4,10 +4,10 @@ All notable changes to Dawarich Atlas are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-25
 
 ### Added
-- Configure external geodata schedules in Atlas Admin and track worker confirmations. Workers retain their local schedules during outages. See [Geodata schedules](docs/geodata-schedules.md) for enrollment.
+- Configure external geodata schedules in Atlas Admin and track worker confirmations. Workers retain their local schedules during outages. See [Geodata schedules](https://github.com/dawarich-app/atlas/blob/v0.10.0/docs/geodata-schedules.md) for enrollment.
 - `GET /api/v1/auto-updates` lists Docker pulls, local timetable downloads and external dataset versions by tool, with separate timestamps for checks and observed changes.
 
 ### Fixed
@@ -247,6 +247,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Caddy reverse proxy fronting the stack on port 8484 and serving offline basemap tiles when present.
 - Multi-arch GitHub Actions CI publishing `ghcr.io/dawarich-app/atlas/app` and `ghcr.io/dawarich-app/atlas/atlas-control` on every push to `main`.
 
+[0.10.0]: https://github.com/dawarich-app/atlas/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/dawarich-app/atlas/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/dawarich-app/atlas/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/dawarich-app/atlas/compare/v0.7.0...v0.7.1
