@@ -4,6 +4,11 @@ All notable changes to Dawarich Atlas are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Applying a region no longer runs the hours-long Overpass conversion when Overpass is not enabled. Enabling it later prepares its input first. (#61)
+
 ## [0.9.0] - 2026-12-20
 
 ### Added

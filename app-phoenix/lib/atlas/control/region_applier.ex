@@ -258,6 +258,7 @@ defmodule Atlas.Control.RegionApplier do
 
   # Only stage Nominatim for an enabled, managed instance. Scope the job
   # to the active consumers so an address-only install skips XML and GTFS.
+  # A disabled Overpass is never part of the job unless it is being activated.
   defp apply_services(state, opts) do
     cond do
       opts[:services] ->
@@ -268,6 +269,11 @@ defmodule Atlas.Control.RegionApplier do
           ["nominatim", "valhalla", "overpass", Atlas.Settings.transit_backend()],
           &(&1 in Keyword.get(opts, :activate, []) or state.enabled?.(&1))
         )
+
+      # Leave Overpass out so the hours-long conversion is skipped; its input
+      # is tracked as deferred and prepared when the service is enabled.
+      "overpass" not in Keyword.get(opts, :activate, []) and not state.enabled?.("overpass") ->
+        ["valhalla", Atlas.Settings.transit_backend()]
 
       true ->
         nil

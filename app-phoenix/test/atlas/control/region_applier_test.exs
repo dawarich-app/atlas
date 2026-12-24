@@ -433,6 +433,18 @@ defmodule Atlas.Control.RegionApplierTest do
     assert_received {:restart, ["valhalla", "motis"]}
   end
 
+  test "a disabled Overpass is not converted for, and can still be prepared later", %{tmp: tmp} do
+    start_applier(tmp, enabled?: fn name -> name != "overpass" end)
+
+    assert {:ok, job_id} = RegionApplier.start(["berlin"])
+    assert_receive {:apply_done, %{job_id: ^job_id}}, 2_000
+
+    refute_received {:convert, _, _, _}
+    refute File.exists?(Path.join(tmp, "osm/current.osm.bz2"))
+    assert RegionApplier.deferred_regions("overpass") == ["berlin"]
+    assert RegionApplier.deferred_regions("valhalla") == []
+  end
+
   test "staging pins OTP's time zone when the regions agree on one", %{tmp: tmp} do
     start_applier(tmp)
 
