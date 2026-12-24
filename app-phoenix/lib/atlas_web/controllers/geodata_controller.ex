@@ -24,7 +24,8 @@ defmodule AtlasWeb.GeodataController do
 
     if params["revision"] == plan.revision do
       case Schedules.acknowledge(conn.assigns.jobs, plan, Map.get(params, "datasets", %{})) do
-        {:ok, _} -> send_resp(conn, 204, "")
+        :ok -> send_resp(conn, 204, "")
+        :conflict -> send_resp(conn, 409, "")
         :invalid -> send_resp(conn, 422, "")
       end
     else

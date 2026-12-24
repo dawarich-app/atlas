@@ -43,10 +43,14 @@ Example catalog for a single job
 ```
 
 Allowed clocks are UTC and Europe/Berlin. Use 24-hour HH:MM and the clock
-shown on each row. For daily jobs use an empty day string, for weekly and
+shown on each row. With systemd calendars, avoid 02:00–02:59 on Berlin
+clock-change Sundays. The spring transition skips that hour and the autumn
+transition can make the local time ambiguous. For daily jobs use an empty day string, for weekly and
 first-weekday jobs use Mon through Sun. Monthly jobs use strings 1 through
 24, leaving room for four verification days in February. An edit changes only
 the frequency, day and time. The policy controls the allowed frequencies.
+Each draft retains its original revision when another row is saved. Reload
+and reapply a conflicting edit after checking the new values.
 
 Atlas stores overrides and worker confirmations in the existing settings table.
 Keep job IDs stable. Before restoring an older database or changing hosts,
@@ -96,7 +100,8 @@ Atlas needs no SSH, Docker access or worker credentials beyond the token file.
    The worker owns the mapping to local executables and its own safety limits.
    Apply and verify timers locally. Preserve the previous working timers on error.
 3. POST JSON `{"revision":"<applied revision>"}` with the same credential.
-   Expect 204. A 409 means the plan changed. Fetch the new revision next poll.
+   Expect 204. A 409 indicates a changed plan or concurrent acknowledgement.
+   Fetch the current revision and resubmit measurements on the next poll.
    Reconfirm unchanged schedules regularly. A missing confirmation for over
    ten minutes shows **Sync overdue**. The page checks status every 30 seconds.
 

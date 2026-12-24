@@ -174,6 +174,39 @@ defmodule AtlasWeb.Api.V1.AutoUpdatesControllerTest do
     assert roads.()["refresh_ok"]
   end
 
+  test "a concurrent acknowledgement cannot overwrite a newer collector report" do
+    assert report(%{roads: @report}).status == 204
+    key = "geodata.applied.private-node"
+    old = Atlas.Settings.get(key) |> Jason.decode!()
+    latest = put_in(old, ["datasets", "roads", "checked_at"], 1_710_000_120)
+    handler = make_ref()
+    on_exit(fn -> :telemetry.detach(handler) end)
+
+    :ok =
+      :telemetry.attach(
+        handler,
+        [:atlas, :repo, :query],
+        &__MODULE__.interleave/4,
+        {handler, key, latest, self()}
+      )
+
+    assert report(%{rail: @report}).status == 409
+    assert_received :concurrent_ack
+    assert report(%{rail: @report}).status == 204
+
+    datasets = snapshot()["data"]["tools"]["routing"]["datasets"]
+    assert datasets["roads"]["last_checked_at"] == "2024-03-09T16:02:00Z"
+    assert datasets["rail"]["last_checked_at"] == "2024-03-09T16:00:00Z"
+  end
+
+  def interleave(_, _, meta, {handler, key, latest, owner}) do
+    if self() == owner and meta.params == [key] and String.starts_with?(meta.query, "SELECT") do
+      :telemetry.detach(handler)
+      Atlas.Settings.set(key, Jason.encode!(latest))
+      send(owner, :concurrent_ack)
+    end
+  end
+
   test "local timetable downloads omit credentials, URLs and failure details" do
     Atlas.Settings.set("transit_backend", "motis")
     Atlas.Settings.set("transit_sources_auto_update", "true")

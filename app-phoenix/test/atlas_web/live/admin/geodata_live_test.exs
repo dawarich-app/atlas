@@ -90,6 +90,24 @@ defmodule AtlasWeb.Admin.GeodataLiveTest do
              "daily"
   end
 
+  test "saving another row keeps the revision of an unsaved draft", %{admin: admin} do
+    {:ok, view, _} = live(admin, "/admin/geodata")
+    view |> form("#schedule-index", timing: %{day: "Wed"}) |> render_change()
+    assert :ok = Schedules.save("index", Schedules.revision(@weekly), %{@weekly | "day" => "Thu"})
+
+    assert view |> form("#schedule-graph", timing: %{day: "Fri"}) |> render_submit() =~
+             "Schedule saved"
+
+    assert view |> form("#schedule-index", timing: %{at: "06:00"}) |> render_change() =~
+             "Unsaved changes"
+
+    assert view |> form("#schedule-index") |> render_submit() =~ "outdated schedule"
+
+    assert {:ok, jobs} = Schedules.catalog()
+    assert jobs["index"].timing == %{@weekly | "day" => "Thu"}
+    assert jobs["graph"].timing["day"] == "Fri"
+  end
+
   test "credentials are scoped and old acknowledgements expire" do
     assert get(
              put_req_header(

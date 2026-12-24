@@ -118,8 +118,8 @@ defmodule Atlas.Control.GeodataSchedules do
 
   # Compare the persisted value as well as the form revision. A stale browser
   # must not silently overwrite another operator's schedule.
-  defp persist(key, old, timing) do
-    value = Jason.encode!(timing)
+  defp persist(key, old, new) do
+    value = Jason.encode!(new)
     now = DateTime.utc_now() |> DateTime.truncate(:second)
     query = from s in Setting, where: s.key == ^key
 
@@ -186,10 +186,15 @@ defmodule Atlas.Control.GeodataSchedules do
          Enum.all?(datasets, fn {name, report} ->
            name in allowed and valid_report?(report, now)
          end) do
-      previous = read_ack(plan.host)["datasets"] || %{}
+      stored = read_ack(plan.host)
+      previous = stored["datasets"] || %{}
       reports = Map.merge(Map.take(previous, allowed), datasets, &merge_report/3)
       ack = %{revision: plan.revision, seen: now, datasets: reports}
-      Settings.set(ack_key(plan.host), Jason.encode!(ack))
+
+      case persist(ack_key(plan.host), stored, ack) do
+        :ok -> :ok
+        :invalid -> :conflict
+      end
     else
       :invalid
     end

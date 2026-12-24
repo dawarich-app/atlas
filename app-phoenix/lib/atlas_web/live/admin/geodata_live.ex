@@ -52,12 +52,16 @@ defmodule AtlasWeb.Admin.GeodataLive do
   end
 
   @impl true
-  def handle_event("edit", %{"job_id" => id, "timing" => draft}, socket) do
+  def handle_event("edit", %{"job_id" => id, "revision" => revision, "timing" => draft}, socket) do
     with %{kinds: kinds} <- socket.assigns.jobs[id],
          true <- draft["kind"] in kinds do
       days = Schedules.days(draft["kind"])
       draft = if draft["day"] in days, do: draft, else: Map.put(draft, "day", hd(days))
-      {:noreply, update(socket, :drafts, &Map.put(&1, id, draft))}
+
+      {:noreply,
+       update(socket, :drafts, fn drafts ->
+         Map.update(drafts, id, %{revision: revision, timing: draft}, &%{&1 | timing: draft})
+       end)}
     else
       _ -> {:noreply, socket}
     end
@@ -97,7 +101,7 @@ defmodule AtlasWeb.Admin.GeodataLive do
           </span>
         </div>
         <div class="divide-y divide-base-300 rounded-xl border border-base-300">
-          <.row :for={job <- Enum.sort_by(entries, & &1.id)} job={job} timing={@drafts[job.id] || job.timing} />
+          <.row :for={job <- Enum.sort_by(entries, & &1.id)} job={job} draft={@drafts[job.id]} />
         </div>
       </section>
     </div>
@@ -105,7 +109,12 @@ defmodule AtlasWeb.Admin.GeodataLive do
   end
 
   defp row(assigns) do
-    assigns = assign(assigns, :frequencies, @frequencies)
+    draft =
+      assigns.draft ||
+        %{timing: assigns.job.timing, revision: Schedules.revision(assigns.job.timing)}
+
+    assigns =
+      assign(assigns, frequencies: @frequencies, timing: draft.timing, revision: draft.revision)
 
     ~H"""
     <article id={"job-#{@job.id}"} class="p-5">
@@ -117,7 +126,7 @@ defmodule AtlasWeb.Admin.GeodataLive do
       <form :if={@timing} id={"schedule-#{@job.id}"} phx-submit="save" phx-change="edit"
         class="mt-3 flex flex-wrap items-end gap-3">
         <input type="hidden" name="job_id" value={@job.id} />
-        <input type="hidden" name="revision" value={Schedules.revision(@job.timing)} />
+        <input type="hidden" name="revision" value={@revision} />
         <.input type="select" name="timing[kind]" id={"kind-#{@job.id}"} label="Repeat"
           options={Enum.map(@job.kinds, &{@frequencies[&1], &1})} value={@timing["kind"]}/>
         <input :if={@timing["kind"] == "daily"} type="hidden" name="timing[day]" value="" />
