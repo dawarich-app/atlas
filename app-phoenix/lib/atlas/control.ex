@@ -24,6 +24,8 @@ defmodule Atlas.Control do
       Nominatim,
       Service,
       ServiceCoverage,
+      GeodataSchedules,
+      AutoUpdates,
       RegionSelection,
       Parser,
       Registry,

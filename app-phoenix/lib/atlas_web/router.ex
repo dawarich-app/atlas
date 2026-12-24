@@ -46,6 +46,7 @@ defmodule AtlasWeb.Router do
 
     get "/version", VersionController, :show
     get "/health", HealthController, :show
+    get "/auto-updates", AutoUpdatesController, :show
     get "/coverage", CoverageController, :show
   end
 
@@ -81,10 +82,17 @@ defmodule AtlasWeb.Router do
     get "/static_map", StaticMapController, :show
   end
 
+  scope "/internal/geodata", AtlasWeb do
+    pipe_through :api
+    get "/schedule", GeodataController, :show
+    post "/schedule", GeodataController, :ack
+  end
+
   scope "/admin", AtlasWeb.Admin, as: :admin do
     pipe_through [:browser, :admin_auth]
 
     live_session :admin, layout: {AtlasWeb.Layouts, :admin} do
+      live "/geodata", GeodataLive, :index
       live "/services", ServicesLive, :index
       live "/services/:name/logs", ServiceLogsLive, :show
       live "/regions", RegionsLive, :index

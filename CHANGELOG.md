@@ -4,6 +4,15 @@ All notable changes to Dawarich Atlas are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Configure external geodata schedules in Atlas Admin and track worker confirmations. Workers retain their local schedules during outages. See [Geodata schedules](docs/geodata-schedules.md) for enrollment.
+- `GET /api/v1/auto-updates` lists Docker pulls, local timetable downloads and external dataset versions by tool, with separate timestamps for checks and observed changes.
+
+### Fixed
+- Geodata drafts retain conflict protection across saves in other rows. Concurrent worker reports can retry without losing newer measurements.
+
 ## [0.9.0] - 2026-12-20
 
 ### Added
