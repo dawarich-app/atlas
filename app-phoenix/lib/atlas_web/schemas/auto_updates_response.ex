@@ -25,9 +25,12 @@ defmodule AtlasWeb.Schemas.AutoUpdatesResponse do
     type: :object,
     required: [:kind],
     properties: %{
-      kind: %Schema{type: :string, enum: ~w(continuous daily weekly first_weekday monthly)},
+      kind: %Schema{type: :string, enum: ~w(continuous hourly daily weekly first_weekday monthly)},
       day: %Schema{type: :string},
-      at: %Schema{type: :string},
+      at: %Schema{
+        type: :string,
+        description: "HH:MM. For hourly jobs 00:MM means minute MM of every hour."
+      },
       zone: %Schema{type: :string, enum: ["UTC", "Europe/Berlin"]}
     }
   }

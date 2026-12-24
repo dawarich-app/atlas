@@ -3,6 +3,7 @@ defmodule AtlasWeb.Admin.GeodataLive do
   alias Atlas.Control.GeodataSchedules, as: Schedules
 
   @frequencies %{
+    "hourly" => "Hourly",
     "daily" => "Daily",
     "weekly" => "Weekly",
     "first_weekday" => "First occurrence each month",
@@ -55,6 +56,15 @@ defmodule AtlasWeb.Admin.GeodataLive do
   def handle_event("edit", %{"job_id" => id, "revision" => revision, "timing" => draft}, socket) do
     with %{kinds: kinds} <- socket.assigns.jobs[id],
          true <- draft["kind"] in kinds do
+      draft =
+        case draft do
+          %{"kind" => "hourly", "at" => <<_::binary-size(2), ":", minute::binary-size(2)>>} ->
+            %{draft | "at" => "00:" <> minute}
+
+          _ ->
+            draft
+        end
+
       days = Schedules.days(draft["kind"])
       draft = if draft["day"] in days, do: draft, else: Map.put(draft, "day", hd(days))
 
@@ -108,6 +118,13 @@ defmodule AtlasWeb.Admin.GeodataLive do
     """
   end
 
+  defp minute_options do
+    for n <- 0..59 do
+      minute = String.pad_leading(to_string(n), 2, "0")
+      {minute, "00:" <> minute}
+    end
+  end
+
   defp row(assigns) do
     draft =
       assigns.draft ||
@@ -129,10 +146,12 @@ defmodule AtlasWeb.Admin.GeodataLive do
         <input type="hidden" name="revision" value={@revision} />
         <.input type="select" name="timing[kind]" id={"kind-#{@job.id}"} label="Repeat"
           options={Enum.map(@job.kinds, &{@frequencies[&1], &1})} value={@timing["kind"]}/>
-        <input :if={@timing["kind"] == "daily"} type="hidden" name="timing[day]" value="" />
-        <.input :if={@timing["kind"] != "daily"} type="select" name="timing[day]" id={"day-#{@job.id}"}
+        <input :if={@timing["kind"] in ["hourly", "daily"]} type="hidden" name="timing[day]" value="" />
+        <.input :if={@timing["kind"] not in ["hourly", "daily"]} type="select" name="timing[day]" id={"day-#{@job.id}"}
           label="Day" options={Schedules.days(@timing["kind"])} value={@timing["day"]}/>
-        <.input type="time" name="timing[at]" id={"time-#{@job.id}"} label="Start time" required value={@timing["at"]}/>
+        <.input :if={@timing["kind"] == "hourly"} type="select" name="timing[at]" id={"time-#{@job.id}"}
+          label="Minute past the hour" options={minute_options()} value={@timing["at"]} />
+        <.input :if={@timing["kind"] != "hourly"} type="time" name="timing[at]" id={"time-#{@job.id}"} label="Start time" required value={@timing["at"]}/>
         <button class="btn btn-primary mb-1" phx-disable-with="Saving…">Save schedule</button>
         <span :if={@timing != @job.timing} class="mb-3 text-xs text-base-content/70">Unsaved changes</span>
       </form>

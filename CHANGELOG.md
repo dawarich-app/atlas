@@ -4,6 +4,11 @@ All notable changes to Dawarich Atlas are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-25
+
+### Added
+- Schedule hourly geodata replication in Atlas Admin by selecting a minute past the hour. The worker plan and auto-updates API expose the same hourly timing. Update external workers before enabling this frequency.
+
 ## [0.10.0] - 2026-12-25
 
 ### Added
@@ -247,6 +252,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Caddy reverse proxy fronting the stack on port 8484 and serving offline basemap tiles when present.
 - Multi-arch GitHub Actions CI publishing `ghcr.io/dawarich-app/atlas/app` and `ghcr.io/dawarich-app/atlas/atlas-control` on every push to `main`.
 
+[0.11.0]: https://github.com/dawarich-app/atlas/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/dawarich-app/atlas/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/dawarich-app/atlas/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/dawarich-app/atlas/compare/v0.7.1...v0.8.0
