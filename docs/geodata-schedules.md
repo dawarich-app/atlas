@@ -45,7 +45,10 @@ Example catalog for a single job
 Allowed clocks are UTC and Europe/Berlin. Use 24-hour HH:MM and the clock
 shown on each row. With systemd calendars, avoid 02:00–02:59 on Berlin
 clock-change Sundays. The spring transition skips that hour and the autumn
-transition can make the local time ambiguous. For daily jobs use an empty day string, for weekly and
+transition can make the local time ambiguous. For hourly jobs, select the minute after the hour. The
+policy, API and worker use `"kind": "hourly", "day": "", "at": "00:10"` for
+minute 10 of every hour. Upgrade the worker before adding hourly jobs.
+For daily jobs use an empty day string, for weekly and
 first-weekday jobs use Mon through Sun. Monthly jobs use strings 1 through
 24, leaving room for four verification days in February. An edit changes only
 the frequency, day and time. The policy controls the allowed frequencies.

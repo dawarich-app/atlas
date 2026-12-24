@@ -90,6 +90,35 @@ defmodule AtlasWeb.Admin.GeodataLiveTest do
              "daily"
   end
 
+  test "hourly replication uses a minute picker, scoped plan and public schedule", %{admin: admin} do
+    file = System.fetch_env!("ATLAS_GEODATA_POLICY")
+    timing = %{"kind" => "hourly", "day" => "", "at" => "00:10"}
+    job = %{label: "OSM", zone: "UTC", kinds: ["hourly"], default: timing}
+    dataset = %{host: "east", publication: "Automatic", schedule: %{replication: job}}
+    File.write!(file, Jason.encode!(%{datasets: %{nominatim: dataset}}))
+    {:ok, view, _} = live(admin, "/admin/geodata")
+    assert has_element?(view, "select#time-replication option[selected][value='00:10']")
+    refute has_element?(view, "#day-replication")
+
+    for bad <- [%{"at" => "01:10"}, %{"at" => "00:60"}, %{"day" => "Mon"}, %{"kind" => "daily"}] do
+      assert :invalid =
+               Schedules.save("replication", Schedules.revision(timing), Map.merge(timing, bad))
+    end
+
+    assert view |> form("#schedule-replication", timing: %{at: "00:59"}) |> render_submit() =~
+             "Schedule saved"
+
+    expected = Map.merge(timing, %{"at" => "00:59", "zone" => "UTC"})
+
+    assert get(agent(), @path) |> json_response(200) |> get_in(["jobs", "replication"]) ==
+             expected
+
+    assert get(build_conn(), "/api/v1/auto-updates")
+           |> json_response(200)
+           |> get_in(~w(data tools nominatim datasets nominatim schedules replication)) ==
+             expected
+  end
+
   test "saving another row keeps the revision of an unsaved draft", %{admin: admin} do
     {:ok, view, _} = live(admin, "/admin/geodata")
     view |> form("#schedule-index", timing: %{day: "Wed"}) |> render_change()

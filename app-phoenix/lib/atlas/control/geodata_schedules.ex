@@ -8,7 +8,7 @@ defmodule Atlas.Control.GeodataSchedules do
   import Ecto.Query
 
   @week ~w(Mon Tue Wed Thu Fri Sat Sun)
-  @kinds ~w(daily weekly first_weekday monthly)
+  @kinds ~w(hourly daily weekly first_weekday monthly)
   def enabled?, do: System.get_env("ATLAS_GEODATA_POLICY", "") != ""
 
   def catalog do
@@ -87,14 +87,15 @@ defmodule Atlas.Control.GeodataSchedules do
       valid?(job.default, job.kinds) and valid?(job.timing, job.kinds)
   end
 
-  def days("daily"), do: [""]
+  def days(kind) when kind in ["hourly", "daily"], do: [""]
   def days("monthly"), do: Enum.map(1..24, &to_string/1)
   def days(kind) when kind in ["weekly", "first_weekday"], do: @week
   def days(_), do: []
 
   defp valid?(%{"kind" => kind, "at" => at, "day" => day} = timing, kinds) do
     map_size(timing) == 3 and kind in kinds and day in days(kind) and
-      is_binary(at) and Regex.match?(~r/\A(?:[01]\d|2[0-3]):[0-5]\d\z/, at)
+      is_binary(at) and (kind != "hourly" or String.starts_with?(at, "00:")) and
+      Regex.match?(~r/\A(?:[01]\d|2[0-3]):[0-5]\d\z/, at)
   end
 
   defp valid?(_, _), do: false
