@@ -53,3 +53,10 @@ test('Dokploy minimal compose does not enable Overpass by default', () => {
   assert.doesNotMatch(compose, /^\s{8}handle_path \/overpass\/\* \{/m);
   assert.doesNotMatch(compose, /^\s{2}overpass:\s*$/m);
 });
+
+test('ATLAS_ENV_FILE override reaches the app in Compose', () => {
+  for (const file of ['compose.yml', 'compose.dev.yml']) {
+    const compose = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    assert.match(compose, /ATLAS_ENV_FILE:\s+\$\{ATLAS_ENV_FILE:-\}/);
+  }
+});
