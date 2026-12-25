@@ -80,6 +80,7 @@ services:
       # paths (./data/photon, …) against the HOST checkout — the daemon only
       # understands host paths.
       HOST_PROJECT_DIR: ${HOST_PROJECT_DIR:-${PWD}}
+      ATLAS_ENV_FILE: ${ATLAS_ENV_FILE:-}
     volumes:
       - ./data/app:/data
       - ./regions:/work/regions:ro
