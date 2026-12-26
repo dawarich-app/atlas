@@ -6,7 +6,7 @@ defmodule Atlas.Maps.Upstream.Overpass do
   `bbox/2` (bounding box) — from a list of OSM tag selectors.
   """
 
-  alias Atlas.Maps.Upstream.Client
+  alias Atlas.Maps.Upstream.{Client, OverpassCenters}
 
   def default do
     Client.build_from_env("OVERPASS", "http://localhost:8002",
@@ -16,7 +16,12 @@ defmodule Atlas.Maps.Upstream.Overpass do
   end
 
   def around(req \\ default(), opts) do
-    ql = build_query(opts)
+    OverpassCenters.fetch(req, opts, fn client, ids ->
+      run_around(client, build_query(opts, ids))
+    end)
+  end
+
+  defp run_around(req, ql) do
     # Overpass can time out after emitting the nodes and still return HTTP 200.
     case Client.post_raw(req, "/api/interpreter", ql) do
       {:ok, %{"remark" => "runtime error:" <> _}} ->
@@ -82,7 +87,7 @@ defmodule Atlas.Maps.Upstream.Overpass do
     end
   end
 
-  defp build_query(opts) do
+  defp build_query(opts, ids) do
     %{lat: lat, lon: lon, radius: r} = Map.new(opts)
     tags = opts[:osm_tags] || []
     timeout = opts[:timeout] || 25
@@ -98,7 +103,7 @@ defmodule Atlas.Maps.Upstream.Overpass do
         # Keep node coordinates, but skip unused way and relation member lists.
         header <>
           "node(#{around_clause})->.n;way(#{around_clause})->.w;.n out body;" <>
-          "(.w;rel(bn.n);rel(bw.w););out tags center;"
+          relation_query(ids)
 
       tags ->
         statements =
@@ -109,5 +114,13 @@ defmodule Atlas.Maps.Upstream.Overpass do
 
         header <> "(#{statements});out body center;"
     end
+  end
+
+  defp relation_query([]), do: "(.w;rel(bn.n);rel(bw.w););out tags center;"
+
+  defp relation_query(ids) do
+    # Intersect with this query's relations before selecting tag-only output.
+    ".w out tags center;(rel(bn.n);rel(bw.w);)->.r;" <>
+      "rel.r(id:#{Enum.join(ids, ",")})->.cached;(.r; - .cached;);out tags center;.cached out tags;"
   end
 end
