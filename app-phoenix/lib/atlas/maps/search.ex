@@ -35,21 +35,7 @@ defmodule Atlas.Maps.Search do
            bbox: bbox
          ) do
       {:ok, geojson} ->
-        features =
-          geojson
-          |> normalize_features()
-          |> Task.async_stream(
-            &enrich_with_placeholder(&1, lang),
-            max_concurrency: 8,
-            ordered: true,
-            timeout: 3_000,
-            on_timeout: :kill_task
-          )
-          |> Enum.map(fn
-            {:ok, feature} -> feature
-            {:exit, _} -> nil
-          end)
-          |> Enum.reject(&is_nil/1)
+        features = geojson |> normalize_features() |> enrich_features(lang)
 
         {:ok, %Result{features: features, upstream_status: "ok"}}
 
@@ -68,8 +54,32 @@ defmodule Atlas.Maps.Search do
 
   defp normalize_features(_), do: []
 
+  # Avoid spawning a task per result when Photon supplied every locality.
+  defp enrich_features(features, lang) do
+    if Enum.all?(features, &complete_admin?/1) do
+      features
+    else
+      features
+      |> Task.async_stream(
+        &enrich_with_placeholder(&1, lang),
+        max_concurrency: 8,
+        ordered: true,
+        timeout: 3_000,
+        on_timeout: :kill_task
+      )
+      |> Enum.map(fn
+        {:ok, feature} -> feature
+        {:exit, _} -> nil
+      end)
+      |> Enum.reject(&is_nil/1)
+    end
+  end
+
+  defp complete_admin?(feature),
+    do: Map.has_key?(feature.admin, :country) and Map.has_key?(feature.admin, :city)
+
   defp enrich_with_placeholder(feature, lang) do
-    if Map.has_key?(feature.admin, :country) and Map.has_key?(feature.admin, :city) do
+    if complete_admin?(feature) do
       feature
     else
       case Placeholder.admin_for(text: to_string(feature.name), lang: lang) do
