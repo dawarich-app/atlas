@@ -83,8 +83,11 @@ defmodule Atlas.Control.AutoUpdates do
     %{
       publication_mode: job.publication_mode,
       max_age_seconds: job.max_age_seconds,
+      max_verify_seconds: job.max_verify_seconds,
       schedules: Map.new(tasks, &{&1.id, timing(&1)}),
       sync_status: confirmation.status,
+      health: GeodataSchedules.health(job, report),
+      last_verified_at: timestamp(report["verified_at"]),
       last_updated_at: timestamp(report["updated_at"]),
       last_change_observed_at: timestamp(report["change_observed_at"]),
       last_checked_at: timestamp(report["checked_at"]),

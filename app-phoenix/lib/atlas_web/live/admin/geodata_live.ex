@@ -35,7 +35,7 @@ defmodule AtlasWeb.Admin.GeodataLive do
     |> Map.values()
     |> Enum.map(& &1.host)
     |> Enum.uniq()
-    |> Map.new(&{&1, Schedules.status(jobs, &1)})
+    |> Map.new(&{&1, Schedules.confirmation(jobs, &1)})
   end
 
   @impl true
@@ -106,12 +106,12 @@ defmodule AtlasWeb.Admin.GeodataLive do
       <section :for={{host, entries} <- @groups} class="space-y-3">
         <div class="flex flex-wrap items-center gap-3">
           <h2 class="font-mono font-semibold">{host}</h2>
-          <span :if={Enum.any?(entries, & &1.timing)} class={["badge badge-soft", if(@statuses[host] == "Applied", do: "badge-success", else: "badge-warning")]}>
-            {@statuses[host]}
+          <span :if={Enum.any?(entries, & &1.timing)} class={["badge badge-soft", if(@statuses[host].status == "Applied", do: "badge-success", else: "badge-warning")]}>
+            {@statuses[host].status}
           </span>
         </div>
         <div class="divide-y divide-base-300 rounded-xl border border-base-300">
-          <.row :for={job <- Enum.sort_by(entries, & &1.id)} job={job} draft={@drafts[job.id]} />
+          <.row :for={job <- Enum.sort_by(entries, & &1.id)} job={job} report={@statuses[host].datasets[job.dataset] || %{}} draft={@drafts[job.id]} />
         </div>
       </section>
     </div>
@@ -125,13 +125,21 @@ defmodule AtlasWeb.Admin.GeodataLive do
     end
   end
 
+  defp utc(nil), do: "—"
+  defp utc(seconds), do: seconds |> DateTime.from_unix!() |> Calendar.strftime("%Y-%m-%d %H:%M")
+
   defp row(assigns) do
     draft =
       assigns.draft ||
         %{timing: assigns.job.timing, revision: Schedules.revision(assigns.job.timing)}
 
     assigns =
-      assign(assigns, frequencies: @frequencies, timing: draft.timing, revision: draft.revision)
+      assign(assigns,
+        health: Schedules.health(assigns.job, assigns.report),
+        frequencies: @frequencies,
+        timing: draft.timing,
+        revision: draft.revision
+      )
 
     ~H"""
     <article id={"job-#{@job.id}"} class="p-5">
@@ -140,6 +148,12 @@ defmodule AtlasWeb.Admin.GeodataLive do
         <span class="text-sm text-base-content/70">{if @timing, do: @job.zone, else: "Continuous replication"}</span>
       </div>
       <p class="mt-1 text-sm text-base-content/70">{@job.note}</p>
+      <div id={"health-#{@job.id}"} class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
+        <span class={["badge badge-sm badge-soft", if(@health == "Healthy", do: "badge-success", else: "badge-warning")]}>{@health}</span>
+        <span>Active version · {utc(@report["updated_at"])} UTC</span>
+        <span :if={@report["verified_at"]}>Source verified · {utc(@report["verified_at"])} UTC</span>
+        <span>Collector · {utc(@report["checked_at"])} UTC</span>
+      </div>
       <form :if={@timing} id={"schedule-#{@job.id}"} phx-submit="save" phx-change="edit"
         class="mt-3 flex flex-wrap items-end gap-3">
         <input type="hidden" name="job_id" value={@job.id} />

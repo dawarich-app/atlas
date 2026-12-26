@@ -37,11 +37,24 @@ defmodule AtlasWeb.Schemas.AutoUpdatesResponse do
   @dataset %Schema{
     type: :object,
     required:
-      ~w(publication_mode max_age_seconds schedules sync_status last_updated_at last_change_observed_at last_checked_at refresh_ok)a,
+      ~w(publication_mode max_age_seconds max_verify_seconds schedules sync_status health last_verified_at last_updated_at last_change_observed_at last_checked_at refresh_ok)a,
     properties: %{
       publication_mode: %Schema{type: :string, nullable: true, enum: ["automatic", "manual", nil]},
+      max_verify_seconds: %Schema{type: :integer, nullable: true},
       max_age_seconds: %Schema{type: :integer, nullable: true},
       schedules: %Schema{type: :object, additionalProperties: @timing},
+      last_verified_at: @date,
+      health: %Schema{
+        type: :string,
+        enum: [
+          "Missing",
+          "Collector overdue",
+          "Verification overdue",
+          "Failed",
+          "Stale",
+          "Healthy"
+        ]
+      },
       sync_status: %Schema{
         type: :string,
         enum: ["Applied", "Pending sync", "Sync overdue", "Awaiting first sync"]

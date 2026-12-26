@@ -44,7 +44,8 @@ defmodule Atlas.Control.GeodataSchedules do
       note: note,
       tool: Map.get(spec, "tool", name),
       publication_mode: spec["publication_mode"],
-      max_age_seconds: spec["max_age_seconds"]
+      max_age_seconds: spec["max_age_seconds"],
+      max_verify_seconds: spec["max_verify_seconds"]
     }
 
     if schedule == "continuous" do
@@ -70,6 +71,8 @@ defmodule Atlas.Control.GeodataSchedules do
 
   defp valid_job?(job) do
     job.publication_mode in [nil, "manual", "automatic"] and
+      (is_nil(job.max_verify_seconds) or
+         (is_integer(job.max_verify_seconds) and job.max_verify_seconds > 0)) and
       (is_nil(job.max_age_seconds) or
          (is_integer(job.max_age_seconds) and job.max_age_seconds > 0)) and
       Enum.all?(
@@ -228,12 +231,46 @@ defmodule Atlas.Control.GeodataSchedules do
          %{"updated_at" => stamp, "checked_at" => check, "refresh_ok" => ok} = report,
          now
        ) do
-    map_size(report) == 3 and is_boolean(ok) and is_integer(check) and check in 1..(now + 300) and
+    valid_verification?(Map.drop(report, ~w(updated_at checked_at refresh_ok)), check, now) and
+      is_boolean(ok) and is_integer(check) and check in 1..(now + 300) and
       ((is_nil(stamp) and not ok) or
          (is_integer(stamp) and stamp in 1..(check + 300) and stamp <= now + 300))
   end
 
   defp valid_report?(_, _), do: false
+
+  defp valid_verification?(extra, check, now) do
+    case extra do
+      %{"verified_at" => t} when map_size(extra) == 1 and is_integer(t) and is_integer(check) ->
+        t > 0 and t <= min(check, now) + 300
+
+      _ ->
+        extra == %{}
+    end
+  end
+
+  def health(job, report, now \\ System.system_time(:second)) do
+    cond do
+      is_nil(report["checked_at"]) ->
+        "Missing"
+
+      now - report["checked_at"] > 600 ->
+        "Collector overdue"
+
+      report["refresh_ok"] != true ->
+        "Failed"
+
+      is_integer(job[:max_verify_seconds]) and
+          (is_nil(report["verified_at"]) or now - report["verified_at"] > job.max_verify_seconds) ->
+        "Verification overdue"
+
+      is_integer(job.max_age_seconds) and now - report["updated_at"] > job.max_age_seconds ->
+        "Stale"
+
+      true ->
+        "Healthy"
+    end
+  end
 
   def status(jobs, host), do: confirmation(jobs, host).status
 

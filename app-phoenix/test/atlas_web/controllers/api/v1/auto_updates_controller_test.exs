@@ -122,6 +122,14 @@ defmodule AtlasWeb.Api.V1.AutoUpdatesControllerTest do
     assert pending["last_updated_at"] == roads["last_updated_at"]
   end
 
+  test "verification does not advance source time or hide a missing heartbeat" do
+    assert report(%{roads: Map.put(@report, "verified_at", 1_709_999_940)}).status == 204
+    roads = snapshot()["data"]["tools"]["routing"]["datasets"]["roads"]
+    assert roads["last_updated_at"] == "2023-11-14T22:13:20Z"
+    assert roads["last_verified_at"] == "2024-03-09T15:59:00Z"
+    assert roads["health"] == "Collector overdue"
+  end
+
   test "foreign, malformed and future measurements cannot acknowledge a revision" do
     for bad <- [
           nil,
