@@ -39,6 +39,10 @@ defmodule AtlasWeb.Api.V1.ReverseController do
 
   operation(:batch,
     summary: "Reverse-geocode a batch of coordinates",
+    description:
+      "The cache stores one result per grid cell and language. A hit requires the same " <>
+        "numeric latitude, longitude and language. The grid_precision metadata describes " <>
+        "the cell size in decimal places.",
     request_body:
       {"Batch request", "application/json",
        %OpenApiSpex.Schema{

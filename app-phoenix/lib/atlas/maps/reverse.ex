@@ -5,6 +5,10 @@ defmodule Atlas.Maps.Reverse do
 
   ## Batch contract
 
+  Each grid cell holds one result per language. Only an exact match on the
+  original query coordinates and language is a cache hit. Nearby points can
+  resolve to different addresses even when they round to the same cell.
+
   Input:
 
       %{
@@ -37,7 +41,7 @@ defmodule Atlas.Maps.Reverse do
 
   @max_coords 500
   @grid_decimals 4
-  @cache_version "v1"
+  @cache_version "v2"
   # 30 days
   @cache_ttl :timer.hours(720)
 
@@ -147,8 +151,7 @@ defmodule Atlas.Maps.Reverse do
 
     with {:ok, lat} <- coerce_float(raw_lat, "lat"),
          {:ok, lon} <- coerce_float(raw_lon, "lon") do
-      key = cache_key(lat, lon, lang)
-      do_lookup_with_cache(key, id, lat, lon, lang)
+      do_lookup_with_cache(id, lat, lon, lang)
     else
       {:error, msg} ->
         {:bad_input, %{id: id, coord: %{raw_lat: raw_lat, raw_lon: raw_lon}, error: msg}}
@@ -173,20 +176,23 @@ defmodule Atlas.Maps.Reverse do
 
   defp coerce_float(_, name), do: {:error, "#{name} must be numeric"}
 
-  defp do_lookup_with_cache(key, id, lat, lon, lang) do
-    case safe_cache_get(key) do
-      {:ok, %{here: here, admin: admin}} ->
+  defp do_lookup_with_cache(id, lat, lon, lang) do
+    {key, fingerprint} = cache_identity(lat, lon, lang)
+
+    case Cachex.get(:reverse_cache, key) do
+      {:ok, %{fingerprint: ^fingerprint, here: here, admin: admin}} ->
         {:hit, %{id: id, coord: %{lat: lat, lon: lon}, here: here, admin: admin}}
 
-      :miss ->
-        perform_lookup_and_cache(key, id, lat, lon, lang)
+      _ ->
+        perform_lookup_and_cache({key, fingerprint}, id, lat, lon, lang)
     end
   end
 
-  defp perform_lookup_and_cache(key, id, lat, lon, lang) do
+  defp perform_lookup_and_cache({key, fingerprint}, id, lat, lon, lang) do
     case lookup(lat: lat, lon: lon, lang: lang) do
       {:ok, %Result{features: %{here: here, admin: admin}, upstream_status: "ok"}} ->
-        Cachex.put(:reverse_cache, key, %{here: here, admin: admin}, expire: @cache_ttl)
+        entry = %{fingerprint: fingerprint, here: here, admin: admin}
+        Cachex.put(:reverse_cache, key, entry, expire: @cache_ttl)
         {:miss_ok, %{id: id, coord: %{lat: lat, lon: lon}, here: here, admin: admin}}
 
       _ ->
@@ -194,17 +200,16 @@ defmodule Atlas.Maps.Reverse do
     end
   end
 
-  defp safe_cache_get(key) do
-    case Cachex.get(:reverse_cache, key) do
-      {:ok, nil} -> :miss
-      {:ok, value} -> {:ok, value}
-      {:error, _} -> :miss
-    end
+  # Bound the cache to one entry per cell and language, but never reuse a
+  # neighbor's result. Keep the input coordinates out of both identifiers.
+  defp cache_identity(lat, lon, lang) do
+    secret = Application.fetch_env!(:atlas, :reverse_cache_secret)
+    cell = {Float.round(lat, @grid_decimals), Float.round(lon, @grid_decimals), lang}
+    key = "rg:#{@cache_version}:" <> fingerprint(secret, cell)
+    {key, fingerprint(secret, {lat, lon, lang})}
   end
 
-  defp cache_key(lat, lon, lang) do
-    snapped_lat = Float.round(lat, @grid_decimals)
-    snapped_lon = Float.round(lon, @grid_decimals)
-    "rg:#{@cache_version}:#{snapped_lat}:#{snapped_lon}:#{lang || "default"}"
+  defp fingerprint(secret, value) do
+    :crypto.mac(:hmac, :sha256, secret, :erlang.term_to_binary(value))
   end
 end
