@@ -35,21 +35,44 @@ defmodule Atlas.Maps.Upstream.Overpass do
     bbox_clause = "#{s},#{w},#{n},#{e}"
 
     statements =
-      case filters do
-        [] ->
+      cond do
+        filters == [] ->
           ~s|node(#{bbox_clause});way(#{bbox_clause});relation(#{bbox_clause});|
 
-        filters ->
-          Enum.map_join(filters, "", &bbox_selector(&1, bbox_clause, opts[:relations]))
+        opts[:relations] ->
+          Enum.map_join(filters, "", &discovery_selector(&1, bbox_clause))
+
+        true ->
+          poi_selectors(filters, bbox_clause)
       end
 
     ~s|[out:json][timeout:#{timeout}];(#{statements});out body center #{limit};|
   end
 
-  defp bbox_selector(selector, bbox_clause, relations?) do
+  defp discovery_selector(selector, bbox_clause) do
     [key, value] = String.split(selector, "=", parts: 2)
-    kinds = if relations?, do: ~w(node way relation), else: ~w(node way)
-    Enum.map_join(kinds, "", &~s|#{&1}["#{key}"="#{value}"](#{bbox_clause});|)
+    Enum.map_join(~w(node way relation), "", &~s|#{&1}["#{key}"="#{value}"](#{bbox_clause});|)
+  end
+
+  defp poi_selectors(filters, bbox) do
+    filters
+    |> Enum.uniq()
+    |> Enum.map(&String.split(&1, "=", parts: 2))
+    |> Enum.group_by(fn [key, _] -> key end, fn [_, value] -> value end)
+    |> Enum.map_join("", fn {key, values} ->
+      for filter <- tag_filters(key, values), kind <- ~w(node way), into: "" do
+        "#{kind}#{filter}(#{bbox});"
+      end
+    end)
+  end
+
+  # Only interpolate catalog values that are literal in Overpass regexes.
+  defp tag_filters(key, values) do
+    if length(values) > 1 and Enum.all?(values, &Regex.match?(~r/\A[a-zA-Z0-9_:]+\z/, &1)) do
+      [~s/["#{key}"~"^(#{Enum.join(values, "|")})$"]/]
+    else
+      Enum.map(values, &~s/["#{key}"="#{&1}"]/)
+    end
   end
 
   defp build_query(opts) do
