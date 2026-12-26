@@ -28,7 +28,18 @@ defmodule AtlasWeb.Api.V1.WhatsHereControllerTest do
           Plug.Conn.resp(
             c,
             200,
-            ~s({"elements":[{"type":"node","id":1,"lat":52.5,"lon":13.4,"tags":{"amenity":"cafe"}}]})
+            Jason.encode!(%{
+              elements: [
+                %{type: "node", id: 1, lat: 52.5, lon: 13.4},
+                %{type: "way", id: 2, center: %{lat: 52.51, lon: 13.41}, tags: %{shop: "books"}},
+                %{
+                  type: "relation",
+                  id: 3,
+                  center: %{lat: 52.52, lon: 13.42},
+                  tags: %{name: "Park"}
+                }
+              ]
+            })
           )
 
         "/parser/search" ->
@@ -39,7 +50,21 @@ defmodule AtlasWeb.Api.V1.WhatsHereControllerTest do
     resp = conn |> get(~p"/api/v1/whats-here?lat=52.5&lon=13.4&radius=300") |> json_response(200)
 
     assert resp["data"]["here"]["name"] == "BG"
-    assert [%{"id" => "node/1"}] = resp["data"]["nearby"]
+
+    assert resp["data"]["nearby"] == [
+             %{"id" => "node/1", "coords" => %{"lat" => 52.5, "lon" => 13.4}, "tags" => %{}},
+             %{
+               "id" => "way/2",
+               "coords" => %{"lat" => 52.51, "lon" => 13.41},
+               "tags" => %{"shop" => "books"}
+             },
+             %{
+               "id" => "relation/3",
+               "coords" => %{"lat" => 52.52, "lon" => 13.42},
+               "tags" => %{"name" => "Park"}
+             }
+           ]
+
     assert resp["meta"]["upstream"] == "ok"
     assert resp["meta"]["radius"] == 300
   end
