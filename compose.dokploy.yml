@@ -127,6 +127,7 @@ services:
       # Map matching knobs. Declared here so a value set in .env actually
       # reaches the app — this service passes an explicit allowlist, not
       # env_file, so an undeclared variable is silently dropped.
+      MAP_MATCH_FILTER_MODES: ${MAP_MATCH_FILTER_MODES:-}
       MAP_MATCH_MAX_POINTS: ${MAP_MATCH_MAX_POINTS:-}
       MAP_MATCH_CONCURRENCY: ${MAP_MATCH_CONCURRENCY:-4}
       VALHALLA_MATCH_TIMEOUT: ${VALHALLA_MATCH_TIMEOUT:-}

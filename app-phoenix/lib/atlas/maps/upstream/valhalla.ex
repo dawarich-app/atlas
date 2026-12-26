@@ -10,6 +10,14 @@ defmodule Atlas.Maps.Upstream.Valhalla do
   @shape_matches ~w[map_snap edge_walk walk_or_snap]
   @trace_option_keys ~w[search_radius gps_accuracy breakage_distance]a
 
+  # Keep in sync with MapMatch.build_result/3, including the elapsed time
+  # resets used to detect gaps between paths.
+  @match_attributes ~w(
+    shape edge.length edge.begin_shape_index edge.end_shape_index node.elapsed_time
+    matched.point matched.type matched.edge_index matched.distance_along_edge
+    matched.distance_from_trace_point confidence_score raw_score
+  )
+
   @default_url "http://localhost:8004"
   @match_timeout 60_000
 
@@ -79,8 +87,21 @@ defmodule Atlas.Maps.Upstream.Valhalla do
   """
   def trace_attributes(req \\ nil, opts) do
     req = req || match_default()
-    Client.post(req, "/trace_attributes", trace_body(opts))
+    body = opts |> trace_body() |> maybe_filter_attributes()
+    Client.post(req, "/trace_attributes", body)
   end
+
+  defp maybe_filter_attributes(%{shape_match: "map_snap", costing: mode} = body) do
+    modes = System.get_env("MAP_MATCH_FILTER_MODES", "") |> String.split(",", trim: true)
+
+    if Enum.any?(modes, &(String.trim(&1) == mode)) do
+      Map.put(body, :filters, %{action: "include", attributes: @match_attributes})
+    else
+      body
+    end
+  end
+
+  defp maybe_filter_attributes(body), do: body
 
   defp trace_body(opts) do
     mode = opts[:mode] || "auto"
