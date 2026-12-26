@@ -18,6 +18,7 @@ defmodule Atlas.Application do
         {DNSCluster, query: Application.get_env(:atlas, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: Atlas.PubSub},
         {Cachex, name: :reverse_cache, expiration: expiration(default: :timer.minutes(60))},
+        Supervisor.child_spec({Cachex, name: :overpass_centers}, id: :overpass_centers),
         Atlas.Maps.MapMatchLimiter
       ] ++ control_children() ++ [AtlasWeb.Endpoint]
 

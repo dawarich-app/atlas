@@ -19,6 +19,27 @@ Fonts and sprites for Protomaps styles ship with Atlas: `mix assets.setup`
 
 Ready to run in production? Please [check our deployment guides](https://hexdocs.pm/phoenix/deployment.html).
 
+## Optional relation centers for whats-here
+
+Set `OVERPASS_CENTER_CACHE=true` on the Phoenix app and recreate the app
+container to test reuse for nearby requests. The default is off. Enable only
+with a consistent Overpass dataset whose `osm3s.timestamp_osm_base` identifies
+each snapshot. A regional rebuild can change geometry without advancing this
+timestamp. Restart the app nodes after such a rebuild. Leave the feature off
+if the URL serves different extracts with the same timestamp.
+
+A first request runs the full query. Later requests still fetch current
+membership and tags. Overpass computes centers for uncached relations. The
+app restores only exact relation IDs from the same source and snapshot.
+Missing or changed timestamps on a warm response trigger one full query
+within the remaining receive timeout. Runtime errors are returned to callers.
+
+Each node has 256 slots with up to 256 relation IDs and centers per slot,
+expiring after one minute without renewal on hits. No query coordinates or
+tags are stored. Test both sparse and dense areas, compare the ordered
+`nearby` list, and monitor upstream calls and tail latency across updates.
+Set the flag to false and recreate the app container to roll back.
+
 ## Learn more
 
 * Official website: https://www.phoenixframework.org/
