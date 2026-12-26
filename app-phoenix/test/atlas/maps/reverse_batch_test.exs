@@ -40,17 +40,55 @@ defmodule Atlas.Maps.ReverseBatchTest do
     assert summary.upstream_errors == 0
   end
 
-  test "batch dedupes coords within grid precision (4 decimals) on cache key", %{bypass: bypass} do
+  test "a cached neighbor cannot supply the result for a different coordinate", %{bypass: bypass} do
+    a = %{lat: 48.778647, lon: 9.177897}
+    b = %{lat: 48.778624, lon: 9.177944}
+
+    Bypass.stub(bypass, "GET", "/reverse", fn conn ->
+      %{"lat" => lat, "lon" => lon} = Plug.Conn.fetch_query_params(conn).query_params
+      point = %{lat: String.to_float(lat), lon: String.to_float(lon)}
+      name = Map.fetch!(%{a => "West", b => "East"}, point)
+
+      feature = %{
+        geometry: %{coordinates: [point.lon, point.lat]},
+        properties: %{name: name, city: "Stuttgart", country: "Germany"}
+      }
+
+      Plug.Conn.resp(conn, 200, Jason.encode!(%{features: [feature]}))
+    end)
+
+    for {first, second, expected} <- [{a, b, "East"}, {b, a, "West"}] do
+      Cachex.clear(:reverse_cache)
+      assert {:ok, %{cache_misses: 1}} = Reverse.batch(%{coords: [first]})
+      assert {:ok, summary} = Reverse.batch(%{coords: [second]})
+      assert [%{coord: ^second, here: %{name: ^expected}}] = summary.results
+      assert summary.cache_misses == 1
+      assert summary.cache_hits == 0
+      assert {:ok, 1} = Cachex.size(:reverse_cache)
+    end
+  end
+
+  test "an exact repeat reuses the result and echoes the new caller's id", %{bypass: bypass} do
     expect_reverse_ok(bypass)
+    a = %{lat: 52.500011, lon: 13.400011, id: "original"}
+    b = %{lat: "52.5000110", lon: "13.400011", id: "repeat"}
 
-    # Same to 4 decimals; second call should hit cache
-    coord_a = %{lat: 52.500011, lon: 13.400011}
-    coord_b = %{lat: 52.500012, lon: 13.400012}
-
-    assert {:ok, _} = Reverse.batch(%{coords: [coord_a]})
-    assert {:ok, summary} = Reverse.batch(%{coords: [coord_b]})
+    assert {:ok, %{results: [original]}} = Reverse.batch(%{coords: [a], lang: "de"})
+    assert {:ok, summary} = Reverse.batch(%{coords: [b], lang: "de"})
     assert summary.cache_hits == 1
     assert summary.cache_misses == 0
+    assert summary.results == [%{original | id: "repeat"}]
+  end
+
+  test "matching only one coordinate is a miss within the same cell", %{bypass: bypass} do
+    expect_reverse_ok(bypass)
+    a = %{lat: 52.500011, lon: 13.400011}
+    b = %{a | lat: 52.500012}
+    c = %{b | lon: 13.400012}
+
+    for point <- [a, b, c] do
+      assert {:ok, %{cache_misses: 1, cache_hits: 0}} = Reverse.batch(%{coords: [point]})
+    end
   end
 
   test "batch returns {:error, :too_many, 500} when over MAX_COORDS=500" do
@@ -137,8 +175,7 @@ defmodule Atlas.Maps.ReverseBatchTest do
     coord = [%{lat: 52.5, lon: 13.4}]
     assert {:ok, _} = Reverse.batch(%{coords: coord})
 
-    # Cache key must be string-namespaced "rg:v1:<lat>:<lon>:<lang>"
-    key = "rg:v1:52.5:13.4:default"
+    assert {:ok, [key]} = Cachex.keys(:reverse_cache)
 
     {:ok, ttl} = Cachex.ttl(:reverse_cache, key)
     # ~30 days in ms; allow a window for test execution time
@@ -146,18 +183,18 @@ defmodule Atlas.Maps.ReverseBatchTest do
     assert ttl <= :timer.hours(720)
   end
 
-  test "batch cache key includes lang component", %{bypass: bypass} do
+  test "batch ignores old grid entries and stores opaque cache identifiers", %{bypass: bypass} do
     expect_reverse_ok(bypass)
+    old_key = "rg:v1:52.5:13.4:default"
+    Cachex.put(:reverse_cache, old_key, %{here: nil, admin: %{}})
 
-    {:ok, _} = Reverse.batch(%{coords: [%{lat: 52.5, lon: 13.4}], lang: "de"})
+    assert {:ok, %{cache_misses: 1, results: [%{here: %{name: "X"}}]}} =
+             Reverse.batch(%{coords: [%{lat: 52.500011, lon: 13.400011}]})
 
-    de_key = "rg:v1:52.5:13.4:de"
-    default_key = "rg:v1:52.5:13.4:default"
-
-    {:ok, de_val} = Cachex.get(:reverse_cache, de_key)
-    {:ok, default_val} = Cachex.get(:reverse_cache, default_key)
-
-    assert is_map(de_val)
-    refute default_val
+    {:ok, keys} = Cachex.keys(:reverse_cache)
+    assert [key] = keys -- [old_key]
+    assert <<"rg:v2:", _::binary-size(32)>> = key
+    assert {:ok, %{fingerprint: <<_::binary-size(32)>>} = entry} = Cachex.get(:reverse_cache, key)
+    assert Enum.sort(Map.keys(entry)) == [:admin, :fingerprint, :here]
   end
 end
