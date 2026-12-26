@@ -17,7 +17,14 @@ defmodule Atlas.Maps.Upstream.Overpass do
 
   def around(req \\ default(), opts) do
     ql = build_query(opts)
-    Client.post_raw(req, "/api/interpreter", ql)
+    # Overpass can time out after emitting the nodes and still return HTTP 200.
+    case Client.post_raw(req, "/api/interpreter", ql) do
+      {:ok, %{"remark" => "runtime error:" <> _}} ->
+        {:error, %Client.Unavailable{message: "overpass query failed"}}
+
+      result ->
+        result
+    end
   end
 
   def bbox(req \\ default(), opts) do
@@ -59,18 +66,25 @@ defmodule Atlas.Maps.Upstream.Overpass do
 
     around_clause = "around:#{r},#{lat},#{lon}"
 
-    statements =
-      case tags do
-        [] ->
-          ~s|node(#{around_clause});way(#{around_clause});relation(#{around_clause});|
+    header = "[out:json][timeout:#{timeout}];"
 
-        tags ->
+    case tags do
+      [] ->
+        # A nearby relation has a nearby direct node or way member. Reuse
+        # those sets instead of repeating the geometry tests on all members.
+        # Keep node coordinates, but skip unused way and relation member lists.
+        header <>
+          "node(#{around_clause})->.n;way(#{around_clause})->.w;.n out body;" <>
+          "(.w;rel(bn.n);rel(bw.w););out tags center;"
+
+      tags ->
+        statements =
           Enum.map_join(tags, "", fn tag ->
             [k, v] = String.split(tag, ":", parts: 2)
             ~s|node["#{k}"="#{v}"](#{around_clause});way["#{k}"="#{v}"](#{around_clause});|
           end)
-      end
 
-    ~s|[out:json][timeout:#{timeout}];(#{statements});out body center;|
+        header <> "(#{statements});out body center;"
+    end
   end
 end
