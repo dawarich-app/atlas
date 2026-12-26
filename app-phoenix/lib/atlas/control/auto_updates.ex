@@ -70,7 +70,8 @@ defmodule Atlas.Control.AutoUpdates do
         entries
         |> Enum.group_by(& &1.dataset)
         |> Map.new(fn {id, [first | _] = tasks} ->
-          {id, dataset(first, tasks, confirmations[first.host])}
+          schedules = Enum.map(tasks, &Map.fetch!(jobs, &1.shared_with || &1.id))
+          {id, dataset(first, schedules, confirmations[first.host])}
         end)
 
       {tool, data}

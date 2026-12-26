@@ -145,7 +145,11 @@ defmodule AtlasWeb.Admin.GeodataLive do
     <article id={"job-#{@job.id}"} class="p-5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="font-semibold">{@job.label}</h3>
-        <span class="text-sm text-base-content/70">{if @timing, do: @job.zone, else: "Continuous replication"}</span>
+        <%= if @job.shared_with do %>
+          <a class="link text-sm" href={"#job-#{@job.shared_with}"}>Shared schedule · {@job.shared_with}</a>
+        <% else %>
+          <span class="text-sm text-base-content/70">{if @timing, do: @job.zone, else: "Continuous replication"}</span>
+        <% end %>
       </div>
       <p class="mt-1 text-sm text-base-content/70">{@job.note}</p>
       <div id={"health-#{@job.id}"} class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">

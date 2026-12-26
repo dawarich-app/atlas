@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Geodata sources can share one editable schedule while reporting independent source dates and health. See [shared schedules](docs/geodata-schedules.md#shared-schedules).
 - Geodata rows and the auto-updates API show dataset health independently of timer confirmation, including the last successful source verification when supplied.
 
 ## [0.11.0] - 2026-12-25

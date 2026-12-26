@@ -51,6 +51,52 @@ defmodule AtlasWeb.Admin.GeodataLiveTest do
 
   @moduletag :tmp_dir
 
+  test "a shared schedule has one editor and one timer, with two source reports", %{admin: admin} do
+    file = System.fetch_env!("ATLAS_GEODATA_POLICY")
+    job = %{label: "Ranking", zone: "UTC", kinds: ["weekly"], default: @weekly}
+    wiki = %{tool: "nominatim", host: "east", publication: "Automatic", schedule: %{ranking: job}}
+    raster = %{wiki | schedule: %{shared_with: "ranking", label: "Raster"}}
+
+    write = fn shared ->
+      File.write!(file, Jason.encode!(%{datasets: %{wiki: wiki, raster: shared}}))
+    end
+
+    write.(raster)
+    {:ok, view, _} = live(admin, "/admin/geodata")
+    assert has_element?(view, "#job-raster a[href='#job-ranking']", "Shared schedule")
+    refute has_element?(view, "#schedule-raster")
+    assert :error = Schedules.save("raster", Schedules.revision(nil), @weekly)
+    view |> form("#schedule-ranking", timing: %{day: "Fri"}) |> render_submit()
+    plan = get(agent(), @path) |> json_response(200)
+    assert Map.keys(plan["jobs"]) == ["ranking"]
+    assert plan["jobs"]["ranking"]["day"] == "Fri"
+    now = System.system_time(:second)
+    report = %{checked_at: now, updated_at: now - 60, refresh_ok: true}
+    reports = %{wiki: report, raster: %{report | updated_at: now - 120, refresh_ok: false}}
+    assert post(agent(), @path, %{revision: plan["revision"], datasets: reports}).status == 204
+
+    datasets =
+      get(build_conn(), "/api/v1/auto-updates")
+      |> json_response(200)
+      |> get_in(~w(data tools nominatim datasets))
+
+    assert datasets["wiki"]["schedules"] == plan["jobs"]
+    assert datasets["raster"]["schedules"] == plan["jobs"]
+    assert datasets["wiki"]["health"] == "Healthy"
+    assert datasets["raster"]["health"] == "Failed"
+    refute datasets["wiki"]["last_updated_at"] == datasets["raster"]["last_updated_at"]
+
+    for bad <- [
+          %{raster | host: "west"},
+          %{raster | tool: "other"},
+          put_in(raster, [:schedule, :shared_with], "missing"),
+          put_in(raster, [:schedule, :shared_with], "raster")
+        ] do
+      write.(bad)
+      assert :error = Schedules.catalog()
+    end
+  end
+
   test "active data health and verification are independent of timer sync", %{admin: admin} do
     plan = get(agent(), @path) |> json_response(200)
     now = System.system_time(:second)
