@@ -32,6 +32,27 @@ defmodule AtlasWeb.Api.V1.PoisControllerTest do
     assert resp["meta"]["types"] == ["cafe"]
   end
 
+  test "GET /api/v1/pois rejects partial elements after an Overpass timeout", %{
+    conn: conn,
+    bypass: bypass
+  } do
+    Bypass.expect_once(bypass, "POST", "/api/interpreter", fn c ->
+      Plug.Conn.resp(
+        c,
+        200,
+        ~s({"elements":[{"type":"node","id":1,"lat":52.5,"lon":13.4}],"remark":"runtime error: Query timed out"})
+      )
+    end)
+
+    body =
+      conn
+      |> get(~p"/api/v1/pois?bbox=52.0,13.0,53.0,14.0&types=cafe")
+      |> json_response(503)
+
+    assert body["error"]["code"] == "UPSTREAM_UNAVAILABLE"
+    refute Map.has_key?(body, "data")
+  end
+
   test "GET /api/v1/pois returns 400 without bbox", %{conn: conn} do
     resp = conn |> get(~p"/api/v1/pois") |> json_response(400)
     assert resp["error"]["code"] == "MISSING_PARAM"
