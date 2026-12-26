@@ -71,16 +71,16 @@ defmodule Atlas.Control.GeodataSchedules do
 
   defp valid_job?(job) do
     job.publication_mode in [nil, "manual", "automatic"] and
-      (is_nil(job.max_verify_seconds) or
-         (is_integer(job.max_verify_seconds) and job.max_verify_seconds > 0)) and
-      (is_nil(job.max_age_seconds) or
-         (is_integer(job.max_age_seconds) and job.max_age_seconds > 0)) and
+      valid_limit?(job.max_verify_seconds) and valid_limit?(job.max_age_seconds) and
       Enum.all?(
         [job.id, job.host, job.dataset, job.tool],
         &Regex.match?(~r/\A[a-z0-9][a-z0-9._-]{0,62}\z/, &1)
       ) and
       is_binary(job.note) and is_binary(job.label) and valid_timing?(job)
   end
+
+  defp valid_limit?(nil), do: true
+  defp valid_limit?(seconds), do: is_integer(seconds) and seconds > 0
 
   defp valid_timing?(%{timing: nil, kinds: []} = job), do: not Map.has_key?(job, :default)
 
@@ -260,6 +260,13 @@ defmodule Atlas.Control.GeodataSchedules do
       report["refresh_ok"] != true ->
         "Failed"
 
+      true ->
+        freshness(job, report, now)
+    end
+  end
+
+  defp freshness(job, report, now) do
+    cond do
       is_integer(job[:max_verify_seconds]) and
           (is_nil(report["verified_at"]) or now - report["verified_at"] > job.max_verify_seconds) ->
         "Verification overdue"
