@@ -4,11 +4,24 @@ All notable changes to Dawarich Atlas are documented here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.12.0] - 2026-12-27
 
 ### Added
-- Geodata sources can share one editable schedule while reporting independent source dates and health. See [shared schedules](docs/geodata-schedules.md#shared-schedules).
+- Geodata sources can share one editable schedule while reporting independent source dates and health. See [shared schedules](https://github.com/dawarich-app/atlas/blob/v0.12.0/docs/geodata-schedules.md#shared-schedules).
 - Geodata rows and the auto-updates API show dataset health independently of timer confirmation, including the last successful source verification when supplied.
+
+### Changed
+- `whats-here` reuses nearby nodes and ways to find their parent relations. Bounding-box `/pois` searches combine filters for the same OSM tag key.
+- `reverse/batch` looks up each distinct coordinate pair once per request. Results keep their input order and IDs. Successful repeats count as cache hits, and failures count against each affected input.
+- Autocomplete and geocoding skip enrichment tasks when Photon supplies a city and country for every result.
+
+### Fixed
+- Nearby points in the same grid cell could receive each other's addresses. A `reverse/batch` cache hit now requires the same numeric latitude, longitude and language.
+- POI and `whats-here` requests return HTTP 503 when Overpass reports a runtime error in a partial HTTP 200 response.
+
+### Upgrade notes
+- Two optional optimizations are off by default. Enable `OVERPASS_CENTER_CACHE=true` only if each Overpass timestamp identifies a consistent snapshot. See [relation center reuse](https://github.com/dawarich-app/atlas/blob/v0.12.0/app-phoenix/README.md#optional-relation-centers-for-whats-here).
+- `MAP_MATCH_FILTER_MODES` limits the Valhalla attributes requested for `map_snap`. Verify matched points, shapes and segment breaks on your Valhalla build before adding a travel mode.
 
 ## [0.11.0] - 2026-12-25
 
@@ -258,6 +271,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Caddy reverse proxy fronting the stack on port 8484 and serving offline basemap tiles when present.
 - Multi-arch GitHub Actions CI publishing `ghcr.io/dawarich-app/atlas/app` and `ghcr.io/dawarich-app/atlas/atlas-control` on every push to `main`.
 
+[0.12.0]: https://github.com/dawarich-app/atlas/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/dawarich-app/atlas/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/dawarich-app/atlas/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/dawarich-app/atlas/compare/v0.8.0...v0.9.0
