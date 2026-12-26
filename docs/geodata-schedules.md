@@ -42,6 +42,26 @@ Example catalog for a single job
 }
 ```
 
+### Shared schedules
+
+For two sources refreshed by a single worker job, keep the existing timer ID
+on the owning dataset. Give the second dataset its own health limits and use
+this schedule in its policy entry.
+
+```json
+{"schedule": {"shared_with": "nominatim-wiki", "label": "Regional importance raster"}}
+```
+
+The reference must identify a timed job on the same host and tool. Missing
+targets, continuous jobs and chains of references invalidate the catalog.
+The second dataset ID must be unique among job IDs. Its admin row links to
+the owning editor. Both datasets in `GET /api/v1/auto-updates` expose the
+same schedule under the owner's job ID and keep independent reports. The
+agent plan contains that job once. Update Atlas before mounting this policy,
+then migrate the worker and retire the redundant timer while polling is paused.
+
+### Timing
+
 Allowed clocks are UTC and Europe/Berlin. Use 24-hour HH:MM and the clock
 shown on each row. With systemd calendars, avoid 02:00–02:59 on Berlin
 clock-change Sundays. The spring transition skips that hour and the autumn

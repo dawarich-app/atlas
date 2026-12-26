@@ -18,7 +18,7 @@ defmodule Atlas.Control.GeodataSchedules do
         jobs = Map.new(entries, &{&1.id, &1})
 
         if map_size(jobs) > 0 and length(entries) == map_size(jobs) and
-             Enum.all?(entries, &valid_job?/1) do
+             Enum.all?(entries, &valid_job?/1) and Enum.all?(entries, &valid_link?(&1, jobs)) do
           {:ok, jobs}
         else
           :error
@@ -40,6 +40,7 @@ defmodule Atlas.Control.GeodataSchedules do
   defp entries({name, %{"host" => host, "publication" => note, "schedule" => schedule} = spec}) do
     dataset = %{
       dataset: name,
+      shared_with: nil,
       host: host,
       note: note,
       tool: Map.get(spec, "tool", name),
@@ -48,22 +49,43 @@ defmodule Atlas.Control.GeodataSchedules do
       max_verify_seconds: spec["max_verify_seconds"]
     }
 
-    if schedule == "continuous" do
-      [Map.merge(dataset, %{id: name, label: name, kinds: [], timing: nil})]
-    else
-      true = is_map(schedule) and map_size(schedule) > 0
+    scheduled_entries(dataset, schedule)
+  end
 
-      for {id, job} <- schedule do
-        Map.merge(dataset, %{
-          id: id,
-          label: job["label"],
-          kinds: job["kinds"],
-          zone: job["zone"],
-          default: job["default"],
-          timing: Settings.get(key(id), Jason.encode!(job["default"])) |> Jason.decode!()
-        })
-      end
+  defp scheduled_entries(dataset, "continuous") do
+    [Map.merge(dataset, %{id: dataset.dataset, label: dataset.dataset, kinds: [], timing: nil})]
+  end
+
+  defp scheduled_entries(dataset, %{"shared_with" => owner, "label" => label} = schedule)
+       when map_size(schedule) == 2 and is_binary(owner) do
+    [
+      Map.merge(dataset, %{
+        id: dataset.dataset,
+        label: label,
+        kinds: [],
+        timing: nil,
+        shared_with: owner
+      })
+    ]
+  end
+
+  defp scheduled_entries(dataset, schedule) when is_map(schedule) and map_size(schedule) > 0 do
+    for {id, job} <- schedule do
+      Map.merge(dataset, %{
+        id: id,
+        label: job["label"],
+        kinds: job["kinds"],
+        zone: job["zone"],
+        default: job["default"],
+        timing: Settings.get(key(id), Jason.encode!(job["default"])) |> Jason.decode!()
+      })
     end
+  end
+
+  defp valid_link?(%{shared_with: nil}, _jobs), do: true
+
+  defp valid_link?(%{shared_with: owner, host: host, tool: tool}, jobs) do
+    match?(%{host: ^host, tool: ^tool, timing: timing} when is_map(timing), jobs[owner])
   end
 
   defp key(id), do: "geodata.schedule." <> id
