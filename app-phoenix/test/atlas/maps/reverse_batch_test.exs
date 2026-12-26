@@ -91,6 +91,91 @@ defmodule Atlas.Maps.ReverseBatchTest do
     end
   end
 
+  test "500 equivalent inputs share one request and keep individual IDs", %{bypass: bypass} do
+    calls = :atomics.new(1, [])
+
+    Bypass.stub(bypass, "GET", "/reverse", fn conn ->
+      :atomics.add(calls, 1, 1)
+      Plug.Conn.resp(conn, 200, ~s({"features":[]}))
+    end)
+
+    coords =
+      for i <- 1..500 do
+        lat = if rem(i, 2) == 0, do: "52.5000", else: 52.5
+        %{"id" => i, "lat" => lat, "lon" => 13}
+      end
+
+    assert {:ok, first} = Reverse.batch(%{coords: coords})
+    assert :atomics.get(calls, 1) == 1
+    assert {first.cache_misses, first.cache_hits, first.upstream_errors} == {1, 499, 0}
+    assert Enum.map(first.results, & &1.id) == Enum.to_list(1..500)
+    assert Enum.all?(first.results, &(&1.coord == %{lat: 52.5, lon: 13.0}))
+
+    assert {:ok, warm} = Reverse.batch(%{coords: Enum.reverse(coords)})
+    assert warm.results == Enum.reverse(first.results)
+    assert {warm.cache_misses, warm.cache_hits} == {0, 500}
+    assert :atomics.get(calls, 1) == 1
+  end
+
+  test "interleaved repeats preserve errors and distinguish neighbors in one cell", %{
+    bypass: bypass
+  } do
+    Bypass.stub(bypass, "GET", "/reverse", fn conn ->
+      %{"lat" => lat} = Plug.Conn.fetch_query_params(conn).query_params
+
+      feature = %{
+        geometry: %{coordinates: [13.4, String.to_float(lat)]},
+        properties: %{name: lat, city: "Berlin", country: "Germany"}
+      }
+
+      Plug.Conn.resp(conn, 200, Jason.encode!(%{features: [feature]}))
+    end)
+
+    coords = [
+      %{lat: 52.500011, lon: 13.4, id: "a"},
+      %{lat: "bad", lon: 13.4, id: "bad"},
+      %{lat: 52.500012, lon: 13.4, id: "b"},
+      %{lat: "52.5000110", lon: "13.4", id: "again"}
+    ]
+
+    assert {:ok, s} = Reverse.batch(%{coords: coords, lang: "de"})
+    assert [a, bad, b, again] = s.results
+    assert a.here.name == "52.500011"
+    assert b.here.name == "52.500012"
+    assert again == %{a | id: "again"}
+
+    assert bad == %{
+             id: "bad",
+             error: "lat must be numeric",
+             coord: %{raw_lat: "bad", raw_lon: 13.4}
+           }
+
+    assert {s.cache_misses, s.cache_hits, s.upstream_errors} == {2, 1, 1}
+  end
+
+  test "shared failures count per affected input and are retried on the next batch", %{
+    bypass: bypass
+  } do
+    calls = :atomics.new(1, [])
+
+    Bypass.stub(bypass, "GET", "/reverse", fn conn ->
+      case :atomics.add_get(calls, 1, 1) do
+        1 -> Plug.Conn.resp(conn, 503, "unavailable")
+        _ -> Plug.Conn.resp(conn, 200, ~s({"features":[]}))
+      end
+    end)
+
+    coords = for i <- 1..3, do: %{id: i, lat: 52.5, lon: 13.4}
+    assert {:ok, failed} = Reverse.batch(%{coords: coords})
+    assert :atomics.get(calls, 1) == 1
+    assert {failed.cache_misses, failed.cache_hits, failed.upstream_errors} == {3, 0, 3}
+    assert Enum.map(failed.results, & &1.id) == [1, 2, 3]
+    assert Enum.all?(failed.results, &(is_nil(&1.here) and &1.admin == %{}))
+    assert {:ok, retry} = Reverse.batch(%{coords: coords})
+    assert {retry.cache_misses, retry.cache_hits, retry.upstream_errors} == {1, 2, 0}
+    assert :atomics.get(calls, 1) == 2
+  end
+
   test "batch returns {:error, :too_many, 500} when over MAX_COORDS=500" do
     coords = for n <- 1..501, do: %{lat: 52.0 + n / 10_000, lon: 13.0 + n / 10_000}
     assert {:error, :too_many, 500} = Reverse.batch(%{coords: coords})

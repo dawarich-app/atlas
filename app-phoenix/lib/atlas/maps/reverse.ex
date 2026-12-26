@@ -9,6 +9,9 @@ defmodule Atlas.Maps.Reverse do
   original query coordinates and language is a cache hit. Nearby points can
   resolve to different addresses even when they round to the same cell.
 
+  Within one batch, exact repeats share a lookup. Successful reuse counts
+  as a hit. A shared lookup failure counts against each affected input.
+
   Input:
 
       %{
@@ -100,62 +103,62 @@ defmodule Atlas.Maps.Reverse do
   end
 
   defp do_batch(coords, lang) do
-    coords
-    |> Enum.with_index()
-    |> Task.async_stream(
-      fn {coord, _idx} -> process_coord(coord, lang) end,
-      max_concurrency: 16,
-      ordered: true,
-      timeout: 5_000,
-      on_timeout: :kill_task
-    )
-    |> Enum.zip(coords)
-    |> Enum.reduce(
-      %{results: [], cache_hits: 0, cache_misses: 0, upstream_errors: 0},
-      fn
-        {{:ok, {:hit, item}}, _coord}, acc ->
-          %{acc | results: acc.results ++ [item], cache_hits: acc.cache_hits + 1}
+    inputs = Enum.map(coords, &parse_coord/1)
+    points = for {:point, point, _raw} <- inputs, uniq: true, do: point
 
-        {{:ok, {:miss_ok, item}}, _coord}, acc ->
-          %{acc | results: acc.results ++ [item], cache_misses: acc.cache_misses + 1}
+    tasks =
+      Task.async_stream(
+        points,
+        fn {lat, lon} -> do_lookup_with_cache(lat, lon, lang) end,
+        max_concurrency: 16,
+        ordered: true,
+        timeout: 5_000,
+        on_timeout: :kill_task
+      )
 
-        {{:ok, {:miss_error, item}}, _coord}, acc ->
-          %{
-            acc
-            | results: acc.results ++ [item],
-              cache_misses: acc.cache_misses + 1,
-              upstream_errors: acc.upstream_errors + 1
-          }
+    lookups = Map.new(Enum.zip(points, tasks))
+    {items, _} = Enum.map_reduce(inputs, lookups, &restore_item/2)
+    counts = Enum.frequencies_by(items, &elem(&1, 0))
+    hits = Map.get(counts, :hit, 0)
+    successful_misses = Map.get(counts, :miss_ok, 0)
 
-        {{:ok, {:bad_input, item}}, _coord}, acc ->
-          %{acc | results: acc.results ++ [item], upstream_errors: acc.upstream_errors + 1}
-
-        {{:exit, _}, coord}, acc ->
-          {raw_lat, raw_lon, id} = raw_fields(coord)
-          # Rails timeout shape: here: nil, admin: %{}
-          item = %{
-            id: id,
-            coord: %{lat: raw_lat, lon: raw_lon},
-            here: nil,
-            admin: %{}
-          }
-
-          %{acc | results: acc.results ++ [item], upstream_errors: acc.upstream_errors + 1}
-      end
-    )
-    |> then(&{:ok, &1})
+    {:ok,
+     %{
+       results: Enum.map(items, &elem(&1, 1)),
+       cache_hits: hits,
+       cache_misses: successful_misses + Map.get(counts, :miss_error, 0),
+       upstream_errors: length(items) - hits - successful_misses
+     }}
   end
 
-  defp process_coord(coord, lang) do
-    {raw_lat, raw_lon, id} = raw_fields(coord)
+  defp parse_coord(coord) do
+    {raw_lat, raw_lon, id} = raw = raw_fields(coord)
 
     with {:ok, lat} <- coerce_float(raw_lat, "lat"),
          {:ok, lon} <- coerce_float(raw_lon, "lon") do
-      do_lookup_with_cache(id, lat, lon, lang)
+      {:point, {lat, lon}, raw}
     else
       {:error, msg} ->
         {:bad_input, %{id: id, coord: %{raw_lat: raw_lat, raw_lon: raw_lon}, error: msg}}
     end
+  end
+
+  defp restore_item({:bad_input, _} = error, lookups), do: {error, lookups}
+
+  defp restore_item({:point, point, {raw_lat, raw_lon, id}}, lookups) do
+    # The first successful miss fills the batch-local cache. Failures stay
+    # failures for every affected input and are never promoted to hits.
+    Map.get_and_update!(lookups, point, fn
+      {:ok, {:miss_ok, item}} ->
+        {{:miss_ok, Map.put(item, :id, id)}, {:ok, {:hit, item}}}
+
+      {:ok, {status, item}} = result ->
+        {{status, Map.put(item, :id, id)}, result}
+
+      {:exit, _} = exit ->
+        item = %{id: id, coord: %{lat: raw_lat, lon: raw_lon}, here: nil, admin: %{}}
+        {{:timeout, item}, exit}
+    end)
   end
 
   defp raw_fields(coord) when is_map(coord) do
@@ -176,27 +179,27 @@ defmodule Atlas.Maps.Reverse do
 
   defp coerce_float(_, name), do: {:error, "#{name} must be numeric"}
 
-  defp do_lookup_with_cache(id, lat, lon, lang) do
+  defp do_lookup_with_cache(lat, lon, lang) do
     {key, fingerprint} = cache_identity(lat, lon, lang)
 
     case Cachex.get(:reverse_cache, key) do
       {:ok, %{fingerprint: ^fingerprint, here: here, admin: admin}} ->
-        {:hit, %{id: id, coord: %{lat: lat, lon: lon}, here: here, admin: admin}}
+        {:hit, %{coord: %{lat: lat, lon: lon}, here: here, admin: admin}}
 
       _ ->
-        perform_lookup_and_cache({key, fingerprint}, id, lat, lon, lang)
+        perform_lookup_and_cache({key, fingerprint}, lat, lon, lang)
     end
   end
 
-  defp perform_lookup_and_cache({key, fingerprint}, id, lat, lon, lang) do
+  defp perform_lookup_and_cache({key, fingerprint}, lat, lon, lang) do
     case lookup(lat: lat, lon: lon, lang: lang) do
       {:ok, %Result{features: %{here: here, admin: admin}, upstream_status: "ok"}} ->
         entry = %{fingerprint: fingerprint, here: here, admin: admin}
         Cachex.put(:reverse_cache, key, entry, expire: @cache_ttl)
-        {:miss_ok, %{id: id, coord: %{lat: lat, lon: lon}, here: here, admin: admin}}
+        {:miss_ok, %{coord: %{lat: lat, lon: lon}, here: here, admin: admin}}
 
       _ ->
-        {:miss_error, %{id: id, coord: %{lat: lat, lon: lon}, here: nil, admin: %{}}}
+        {:miss_error, %{coord: %{lat: lat, lon: lon}, here: nil, admin: %{}}}
     end
   end
 
