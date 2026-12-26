@@ -44,7 +44,8 @@ defmodule Atlas.Control.GeodataSchedules do
       note: note,
       tool: Map.get(spec, "tool", name),
       publication_mode: spec["publication_mode"],
-      max_age_seconds: spec["max_age_seconds"]
+      max_age_seconds: spec["max_age_seconds"],
+      max_verify_seconds: spec["max_verify_seconds"]
     }
 
     if schedule == "continuous" do
@@ -70,14 +71,16 @@ defmodule Atlas.Control.GeodataSchedules do
 
   defp valid_job?(job) do
     job.publication_mode in [nil, "manual", "automatic"] and
-      (is_nil(job.max_age_seconds) or
-         (is_integer(job.max_age_seconds) and job.max_age_seconds > 0)) and
+      valid_limit?(job.max_verify_seconds) and valid_limit?(job.max_age_seconds) and
       Enum.all?(
         [job.id, job.host, job.dataset, job.tool],
         &Regex.match?(~r/\A[a-z0-9][a-z0-9._-]{0,62}\z/, &1)
       ) and
       is_binary(job.note) and is_binary(job.label) and valid_timing?(job)
   end
+
+  defp valid_limit?(nil), do: true
+  defp valid_limit?(seconds), do: is_integer(seconds) and seconds > 0
 
   defp valid_timing?(%{timing: nil, kinds: []} = job), do: not Map.has_key?(job, :default)
 
@@ -209,10 +212,10 @@ defmodule Atlas.Control.GeodataSchedules do
         old
 
       is_nil(new["updated_at"]) ->
-        %{old | "checked_at" => new["checked_at"], "refresh_ok" => false}
+        old |> Map.delete("running_since") |> Map.merge(Map.drop(new, ["updated_at"]))
 
       old["updated_at"] == new["updated_at"] ->
-        Map.merge(old, new)
+        Map.merge(Map.delete(old, "running_since"), new)
 
       is_nil(old["updated_at"]) ->
         new
@@ -228,12 +231,53 @@ defmodule Atlas.Control.GeodataSchedules do
          %{"updated_at" => stamp, "checked_at" => check, "refresh_ok" => ok} = report,
          now
        ) do
-    map_size(report) == 3 and is_boolean(ok) and is_integer(check) and check in 1..(now + 300) and
+    valid_verification?(Map.drop(report, ~w(updated_at checked_at refresh_ok)), check, now) and
+      is_boolean(ok) and is_integer(check) and check in 1..(now + 300) and
       ((is_nil(stamp) and not ok) or
          (is_integer(stamp) and stamp in 1..(check + 300) and stamp <= now + 300))
   end
 
   defp valid_report?(_, _), do: false
+
+  defp valid_verification?(extra, check, now) do
+    Enum.all?(extra, fn {key, value} ->
+      key in ["verified_at", "running_since"] and is_integer(value) and is_integer(check) and
+        value > 0 and value <= min(check, now) + 300
+    end)
+  end
+
+  def health(job, report, now \\ System.system_time(:second)) do
+    cond do
+      is_nil(report["checked_at"]) ->
+        "Missing"
+
+      now - report["checked_at"] > 600 ->
+        "Collector overdue"
+
+      is_integer(report["running_since"]) and now - report["running_since"] <= 72 * 3600 ->
+        "Updating"
+
+      report["refresh_ok"] != true ->
+        "Failed"
+
+      true ->
+        freshness(job, report, now)
+    end
+  end
+
+  defp freshness(job, report, now) do
+    cond do
+      is_integer(job[:max_verify_seconds]) and
+          (is_nil(report["verified_at"]) or now - report["verified_at"] > job.max_verify_seconds) ->
+        "Verification overdue"
+
+      is_integer(job.max_age_seconds) and now - report["updated_at"] > job.max_age_seconds ->
+        "Stale"
+
+      true ->
+        "Healthy"
+    end
+  end
 
   def status(jobs, host), do: confirmation(jobs, host).status
 

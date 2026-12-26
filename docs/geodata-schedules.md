@@ -129,3 +129,25 @@ Omit missing measurements. Never report a staged candidate as active.
 A 422 rejects the entire acknowledgement, including the timer confirmation.
 Check dataset ownership, keys, types and clock skew (up to five minutes).
 Older checks cannot overwrite a more recent observation.
+
+## Dataset health
+
+Deploy Atlas before workers start sending the optional positive Unix timestamp
+`verified_at`. An older validator rejects unknown fields. This is the last
+successful check of an upstream release against active data. A collector poll
+only advances `checked_at`. Leave `updated_at` unchanged on identical content.
+The API returns these as `last_verified_at`, `last_checked_at` and
+`last_updated_at` in UTC. Existing workers can omit verification.
+
+Admin and the API show `health` separately from timer sync. No observation gives
+**Missing**. A heartbeat older than ten minutes gives **Collector overdue**.
+A bad job or probe gives **Failed**. A source older than its policy limit gives
+**Stale**. Otherwise the state is **Healthy**. A failed read preserves the last
+known good version for diagnosis.
+
+If a policy sets `max_verify_seconds`, a missing or expired source check gives **Verification overdue** when the latest refresh otherwise succeeded.
+
+Send optional Unix seconds in `running_since` while a job is active or waiting
+on its local import lock. A current heartbeat shows **Updating** for up to
+72 hours. Omit the field immediately on exit. The first run may have no
+verified version. The API always returns `running_since` in UTC or null.

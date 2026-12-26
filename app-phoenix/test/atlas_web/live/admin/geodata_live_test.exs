@@ -51,6 +51,36 @@ defmodule AtlasWeb.Admin.GeodataLiveTest do
 
   @moduletag :tmp_dir
 
+  test "active data health and verification are independent of timer sync", %{admin: admin} do
+    plan = get(agent(), @path) |> json_response(200)
+    now = System.system_time(:second)
+
+    report = %{
+      "updated_at" => now - 60,
+      "verified_at" => now - 45,
+      "checked_at" => now,
+      "refresh_ok" => true
+    }
+
+    post_report = fn r ->
+      post(agent(), @path, %{revision: plan["revision"], datasets: %{routing: r}}).status
+    end
+
+    assert post_report.(%{report | "verified_at" => now + 600}) == 422
+    assert post_report.(report) == 204
+    {:ok, view, _} = live(admin, "/admin/geodata")
+    assert has_element?(view, "#health-graph", "Healthy")
+    assert has_element?(view, "#health-graph", "Source verified")
+    assert has_element?(view, "#health-index", "Missing")
+    assert post_report.(%{report | "refresh_ok" => false}) == 204
+    send(view.pid, :sync)
+    assert render(view) =~ "Applied"
+    assert has_element?(view, "#health-graph", "Failed")
+    assert Schedules.health(%{max_verify_seconds: 30}, report, now) == "Verification overdue"
+    assert Schedules.health(%{max_age_seconds: 30}, report, now) == "Stale"
+    assert Schedules.health(%{max_age_seconds: 30}, report, now + 601) == "Collector overdue"
+  end
+
   defp agent, do: put_req_header(build_conn(), "authorization", "Bearer " <> @token)
 
   test "admin edit persists, scoped agent confirms only the current revision", %{admin: admin} do

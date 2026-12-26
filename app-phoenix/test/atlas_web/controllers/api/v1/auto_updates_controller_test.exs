@@ -122,6 +122,34 @@ defmodule AtlasWeb.Api.V1.AutoUpdatesControllerTest do
     assert pending["last_updated_at"] == roads["last_updated_at"]
   end
 
+  test "verification does not advance source time or hide a missing heartbeat" do
+    assert report(%{roads: Map.put(@report, "verified_at", 1_709_999_940)}).status == 204
+    roads = snapshot()["data"]["tools"]["routing"]["datasets"]["roads"]
+    assert roads["last_updated_at"] == "2023-11-14T22:13:20Z"
+    assert roads["last_verified_at"] == "2024-03-09T15:59:00Z"
+    assert roads["health"] == "Collector overdue"
+  end
+
+  test "first load is distinct from failure and completion clears its start" do
+    now = System.system_time(:second)
+
+    during = %{
+      "checked_at" => now,
+      "running_since" => now - 10,
+      "updated_at" => nil,
+      "refresh_ok" => false
+    }
+
+    assert report(%{roads: during}).status == 204
+    roads = fn -> snapshot()["data"]["tools"]["routing"]["datasets"]["roads"] end
+    assert roads.()["health"] == "Updating"
+    assert report(%{roads: Map.delete(during, "running_since")}).status == 204
+    assert roads.()["health"] == "Failed"
+    assert is_nil(roads.()["running_since"])
+    assert report(%{roads: %{@report | "checked_at" => now, "updated_at" => now}}).status == 204
+    assert roads.()["health"] == "Healthy"
+  end
+
   test "foreign, malformed and future measurements cannot acknowledge a revision" do
     for bad <- [
           nil,
