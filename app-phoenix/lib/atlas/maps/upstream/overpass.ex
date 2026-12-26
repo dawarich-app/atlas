@@ -17,11 +17,11 @@ defmodule Atlas.Maps.Upstream.Overpass do
 
   def around(req \\ default(), opts) do
     OverpassCenters.fetch(req, opts, fn client, ids ->
-      run_around(client, build_query(opts, ids))
+      run_query(client, build_query(opts, ids))
     end)
   end
 
-  defp run_around(req, ql) do
+  defp run_query(req, ql) do
     # Overpass can time out after emitting the nodes and still return HTTP 200.
     case Client.post_raw(req, "/api/interpreter", ql) do
       {:ok, %{"remark" => "runtime error:" <> _}} ->
@@ -33,8 +33,7 @@ defmodule Atlas.Maps.Upstream.Overpass do
   end
 
   def bbox(req \\ default(), opts) do
-    ql = build_bbox_query(opts)
-    Client.post_raw(req, "/api/interpreter", ql)
+    run_query(req, build_bbox_query(opts))
   end
 
   defp build_bbox_query(opts) do
