@@ -212,10 +212,10 @@ defmodule Atlas.Control.GeodataSchedules do
         old
 
       is_nil(new["updated_at"]) ->
-        %{old | "checked_at" => new["checked_at"], "refresh_ok" => false}
+        old |> Map.delete("running_since") |> Map.merge(Map.drop(new, ["updated_at"]))
 
       old["updated_at"] == new["updated_at"] ->
-        Map.merge(old, new)
+        Map.merge(Map.delete(old, "running_since"), new)
 
       is_nil(old["updated_at"]) ->
         new
@@ -240,13 +240,10 @@ defmodule Atlas.Control.GeodataSchedules do
   defp valid_report?(_, _), do: false
 
   defp valid_verification?(extra, check, now) do
-    case extra do
-      %{"verified_at" => t} when map_size(extra) == 1 and is_integer(t) and is_integer(check) ->
-        t > 0 and t <= min(check, now) + 300
-
-      _ ->
-        extra == %{}
-    end
+    Enum.all?(extra, fn {key, value} ->
+      key in ["verified_at", "running_since"] and is_integer(value) and is_integer(check) and
+        value > 0 and value <= min(check, now) + 300
+    end)
   end
 
   def health(job, report, now \\ System.system_time(:second)) do
@@ -256,6 +253,9 @@ defmodule Atlas.Control.GeodataSchedules do
 
       now - report["checked_at"] > 600 ->
         "Collector overdue"
+
+      is_integer(report["running_since"]) and now - report["running_since"] <= 72 * 3600 ->
+        "Updating"
 
       report["refresh_ok"] != true ->
         "Failed"

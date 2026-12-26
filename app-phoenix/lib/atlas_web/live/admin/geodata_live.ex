@@ -150,9 +150,10 @@ defmodule AtlasWeb.Admin.GeodataLive do
       <p class="mt-1 text-sm text-base-content/70">{@job.note}</p>
       <div id={"health-#{@job.id}"} class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
         <span class={["badge badge-sm badge-soft", if(@health == "Healthy", do: "badge-success", else: "badge-warning")]}>{@health}</span>
-        <span>Active version · {utc(@report["updated_at"])} UTC</span>
+        <span :if={@report["running_since"]}>Started · {utc(@report["running_since"])} UTC</span>
+        <span :if={@report["updated_at"]}>Last verified version · {utc(@report["updated_at"])} UTC</span>
         <span :if={@report["verified_at"]}>Source verified · {utc(@report["verified_at"])} UTC</span>
-        <span>Collector · {utc(@report["checked_at"])} UTC</span>
+        <span :if={@report["checked_at"]}>Collector · {utc(@report["checked_at"])} UTC</span>
       </div>
       <form :if={@timing} id={"schedule-#{@job.id}"} phx-submit="save" phx-change="edit"
         class="mt-3 flex flex-wrap items-end gap-3">

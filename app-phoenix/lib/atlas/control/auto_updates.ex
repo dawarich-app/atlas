@@ -88,6 +88,7 @@ defmodule Atlas.Control.AutoUpdates do
       sync_status: confirmation.status,
       health: GeodataSchedules.health(job, report),
       last_verified_at: timestamp(report["verified_at"]),
+      running_since: timestamp(report["running_since"]),
       last_updated_at: timestamp(report["updated_at"]),
       last_change_observed_at: timestamp(report["change_observed_at"]),
       last_checked_at: timestamp(report["checked_at"]),

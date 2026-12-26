@@ -130,6 +130,26 @@ defmodule AtlasWeb.Api.V1.AutoUpdatesControllerTest do
     assert roads["health"] == "Collector overdue"
   end
 
+  test "first load is distinct from failure and completion clears its start" do
+    now = System.system_time(:second)
+
+    during = %{
+      "checked_at" => now,
+      "running_since" => now - 10,
+      "updated_at" => nil,
+      "refresh_ok" => false
+    }
+
+    assert report(%{roads: during}).status == 204
+    roads = fn -> snapshot()["data"]["tools"]["routing"]["datasets"]["roads"] end
+    assert roads.()["health"] == "Updating"
+    assert report(%{roads: Map.delete(during, "running_since")}).status == 204
+    assert roads.()["health"] == "Failed"
+    assert is_nil(roads.()["running_since"])
+    assert report(%{roads: %{@report | "checked_at" => now, "updated_at" => now}}).status == 204
+    assert roads.()["health"] == "Healthy"
+  end
+
   test "foreign, malformed and future measurements cannot acknowledge a revision" do
     for bad <- [
           nil,

@@ -146,3 +146,8 @@ A bad job or probe gives **Failed**. A source older than its policy limit gives
 known good version for diagnosis.
 
 If a policy sets `max_verify_seconds`, a missing or expired source check gives **Verification overdue** when the latest refresh otherwise succeeded.
+
+Send optional Unix seconds in `running_since` while a job is active or waiting
+on its local import lock. A current heartbeat shows **Updating** for up to
+72 hours. Omit the field immediately on exit. The first run may have no
+verified version. The API always returns `running_since` in UTC or null.
