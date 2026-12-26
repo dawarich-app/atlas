@@ -122,4 +122,84 @@ defmodule Atlas.Maps.SearchTest do
     assert feature.confidence == nil
     assert feature.admin[:city] == "Berlin"
   end
+
+  test "complete Photon results keep their order and need no Placeholder lookup", %{
+    bypass: bypass
+  } do
+    places = [
+      place(2, %{city: "Berlin", country: "DE"}),
+      place(1, %{city: "Paris", country: "FR"})
+    ]
+
+    stub_search(bypass, places)
+
+    assert {:ok, :forward, %Result{features: features}} =
+             Atlas.Maps.Geocode.lookup(%{query: "station", lang: "de", limit: 2})
+
+    assert Enum.map(features, & &1.id) == ["W:2", "W:1"]
+
+    assert Enum.map(features, & &1.admin) == [
+             %{city: "Berlin", country: "DE"},
+             %{city: "Paris", country: "FR"}
+           ]
+  end
+
+  test "only incomplete results ask Placeholder and Photon fields win", %{bypass: bypass} do
+    stub_search(bypass, [
+      place(1, %{country: "DE"}),
+      place(2, %{city: "Paris", country: "FR"}),
+      place(3, %{city: "Bonn"})
+    ])
+
+    parent = self()
+
+    Bypass.expect(bypass, "GET", "/parser/search", fn conn ->
+      params = Plug.Conn.fetch_query_params(conn).query_params
+      send(parent, {:lookup, params["text"], params["lang"]})
+
+      Plug.Conn.resp(
+        conn,
+        200,
+        ~s([{"lineage":[{"locality":{"name":"Berlin"},"country":{"name":"Germany"}}]}])
+      )
+    end)
+
+    assert {:ok, %Result{features: features}} =
+             Search.autocomplete(%{query: "station", lang: "de", limit: 3})
+
+    assert Enum.map(features, & &1.id) == ["W:1", "W:2", "W:3"]
+
+    assert Enum.map(features, & &1.admin) == [
+             %{city: "Berlin", country: "DE"},
+             %{city: "Paris", country: "FR"},
+             %{city: "Bonn", country: "Germany"}
+           ]
+
+    assert_received {:lookup, "Station 1", "de"}
+    assert_received {:lookup, "Station 3", "de"}
+    refute_received {:lookup, _, _}
+  end
+
+  test "empty and unrecognized features return an empty list", %{bypass: bypass} do
+    stub_search(bypass, [%{}])
+    assert {:ok, %Result{features: []}} = Search.autocomplete(%{query: "station", limit: 5})
+  end
+
+  defp place(id, admin) do
+    %{
+      geometry: %{coordinates: [13.4, 52.5]},
+      properties: Map.merge(admin, %{osm_type: "W", osm_id: id, name: "Station #{id}"})
+    }
+  end
+
+  defp stub_search(bypass, places) do
+    Bypass.expect_once(bypass, "GET", "/parser", &Plug.Conn.resp(&1, 200, "[]"))
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api",
+      &Plug.Conn.resp(&1, 200, Jason.encode!(%{features: places}))
+    )
+  end
 end
