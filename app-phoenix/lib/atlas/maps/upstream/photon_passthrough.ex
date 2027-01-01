@@ -4,7 +4,7 @@ defmodule Atlas.Maps.Upstream.PhotonPassthrough do
 
   Forwards the request's query string verbatim (preserving repeated keys like
   `osm_tag`) plus `Accept-Language` (Photon's fallback when `lang` is absent),
-  and returns Photon's status and body untouched — no
+  and returns Photon's non-redirect status and body untouched — no
   normalization, no envelope. Consumed by `AtlasWeb.Api.V1.PhotonController`
   so external proxies (chibigeo) can offer a byte-faithful Photon API.
   """
@@ -23,11 +23,13 @@ defmodule Atlas.Maps.Upstream.PhotonPassthrough do
         connect_options: [timeout: open_timeout, protocols: [:http1]],
         receive_timeout: timeout,
         retry: false,
+        redirect: false,
         decode_body: false,
-        headers: headers
+        headers: [{"cache-control", "no-store"} | headers]
       )
 
     case Req.get(req, url: Map.fetch!(@paths, action) <> qs(query_string)) do
+      {:ok, %Req.Response{status: status}} when status in 300..399 -> {:error, :redirect}
       {:ok, %Req.Response{status: status, body: body}} -> {:ok, %{status: status, body: body}}
       {:error, exception} -> {:error, exception}
     end

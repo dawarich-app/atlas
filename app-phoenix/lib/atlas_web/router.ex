@@ -39,9 +39,10 @@ defmodule AtlasWeb.Router do
     get "/pois/categories", PoisController, :categories
     get "/geocode", GeocodeController, :index
 
-    get "/photon/api", PhotonController, :search
-    get "/photon/reverse", PhotonController, :reverse
-    get "/photon/structured", PhotonController, :structured
+    # Phoenix's debug dispatch log includes all parsed geocoding parameters.
+    get "/photon/api", PhotonController, :search, log: false
+    get "/photon/reverse", PhotonController, :reverse, log: false
+    get "/photon/structured", PhotonController, :structured, log: false
     get "/photon/status", PhotonController, :status
 
     get "/version", VersionController, :show

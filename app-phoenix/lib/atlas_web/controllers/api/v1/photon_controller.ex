@@ -40,6 +40,7 @@ defmodule AtlasWeb.Api.V1.PhotonController do
   def status(conn, _params), do: passthrough(conn, :status)
 
   defp passthrough(conn, action) do
+    conn = put_resp_header(conn, "cache-control", "private, no-store")
     headers = for value <- get_req_header(conn, "accept-language"), do: {"accept-language", value}
 
     case PhotonPassthrough.forward(action, conn.query_string, headers) do
@@ -48,8 +49,8 @@ defmodule AtlasWeb.Api.V1.PhotonController do
         |> put_resp_content_type("application/json")
         |> send_resp(status, body)
 
-      {:error, exception} ->
-        error(conn, :service_unavailable, "UPSTREAM_UNAVAILABLE", Exception.message(exception))
+      {:error, _reason} ->
+        error(conn, :service_unavailable, "UPSTREAM_UNAVAILABLE", "Photon is unreachable.")
     end
   end
 end
